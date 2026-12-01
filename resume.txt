@@ -1,0 +1,81 @@
+SANGEETHA SELVAM
+Program & Delivery Management
+Chennai, Tamil Nadu | +91 9884157840 | sangeet05@yahoo.com
+
+SUMMARY
+Project Management Professional and Certified Scrum Master, leveraging 22 years of experience implementing strategic solutions and driving transformative change, defining service standards, guidelines, and governance structures, and establishing best practices for project delivery; targeting assignments in Project/Program/Delivery Management, preferably in Chennai.
+
+PROFILE SUMMARY
+- Served as Vice President – Program Manager – IT at CitiBank (Jun 2020 – 2024).
+- Managed programs/projects in Retail, Appreciation, Banking, and Manufacturing domains across international environments (USA, Singapore, Malaysia, UK, and Brunei).
+- Onsite experience: Functioned as Project Lead/Project Manager for 13+ years across USA, Singapore, Malaysia, UK and Brunei.
+- Led diverse teams in the implementation of Data Warehouse, Core Banking System (Flexcube), Retail Internet, Mobile & Corporate Banking for various banks.
+- Directed the project lifecycle, defined scope, set timelines, analyzed requirements, prioritized tasks & monitored project progress & resource utilization, managed budgets and P&L, and developed SOW outlining specific details and expectations of a project.
+- Acted as an SPOC, gathered requirements, uncovered opportunities, and developed service offerings for global clients with a successful trajectory in solution delivery.
+- Identified potential risks and mitigated risks throughout the project lifecycle and managed full-cycle implementations, roll-outs, and migrations of various projects.
+- Leveraged Agile for well-defined project phases and structured progress and facilitated Scrum events including sprint planning sessions, backlog grooming, daily scrums, sprint reviews, and sprint retrospectives.
+- Monitored & assessed Delivery Performance Metrics, developed relationships with stakeholders & culturally diverse leadership teams, reported on performance improvements and delivered tangible business benefits by aligning project outcomes.
+- Built & led culturally diverse teams of IT professionals, envisioned & created successful outcomes in complex & multicultural environments, fostering a collaborative culture conducive to innovation and continuous improvement.
+
+CORE COMPETENCIES
+Project Lifecycle Management; Program Management; Delivery Management; Requirement Gathering & Analysis; Agile & Scrum Framework; Scrum Events; Software Development Lifecycle; Software Testing Lifecycle; Risk Assessment & Mitigation; Global Client/Stakeholder Engagement; Change Management; Cross-functional Leadership; Team Management & Leadership
+
+TECHNICAL SKILLS
+- BI/OLAP: Tableau 10, MicroStrategy 9.4.1, Visual Insight, Business Objects 5.1.6, 5.1.8, 6.1, 6.5, BO XI R2, BO XI R3, Deski and Webi, Live Office 3.0, Publisher, Crystal reports 12.0, Excelsius and CR SDK 12.0
+- Tools, Utilities & Software: MS Project, Jira, Visio, TOAD, Erwin 4.1, Remedy, Reconnet
+- Domain Knowledge: Flexcube Core banking system, Retail, Appreciation, Banking, Manufacturing, shipping
+- Databases: Teradata, MS-SQL 2000, MS-SQL 6.5, Oracle 8i, Oracle 9i, MS-Access
+
+EDUCATION
+- Master of Business Administration (Systems & Marketing), Madras University
+- Bachelor of Science (Physics), Madras University
+
+CERTIFICATIONS
+- Certified Scrum Master (CSM)
+- Project Management Professional (PMP)
+- MicroStrategy Certified Project Designer
+- MicroStrategy Certified Report Developer
+- MicroStrategy Certified Dashboard and Mobile Designer
+- Sun Certified Java Programmer (JCP)
+- Microsoft Certified Solution Developer (MCSD)
+
+WORK EXPERIENCE
+
+CitiBank as Vice President – Program Manager - IT (Jun 2020 – 2024)
+Role: (Flexcube - Core Banking Project Manager)
+- Leading a development and delivery team, overseeing all aspects of project execution (scope, budgets, and timelines), and ensuring adherence to timelines and quality standards.
+- Collaborating with Flexcube Business Analysts, Partner systems, and Flexibus to finalize solution requirements.
+- Partnering with onsite development teams to enforce coding standards and design principles.
+- Ensuring compliance with Citi's system development lifecycle and information security requirements.
+- Coordinating with Program Management & Quality Control teams to ensure the delivery of high-quality software within project timelines.
+- Acting as a Single Point of Contact (SPOC) for stakeholders across business, operations, and technology divisions.
+- Manage multiple projects and deliveries concurrently, identifying and communicating risks, bottlenecks, and issues to stakeholders, enabling timely resolution, and prioritizing effectively to meet objectives efficiently.
+
+Merit Software Services as Senior Manager Projects - IT (Jul 2019 – Jun 2020)
+- Developed comprehensive project plans to effectively monitor and track progress throughout the project lifecycle and ensured timely delivery of all projects while maintaining scope and budget adherence.
+- Actively participated in client calls and briefings to understand requirements and contribute to software solution design.
+- Conducted daily stand-up meetings with team leaders to review project status and address any challenges.
+- Collaborated with HR for recruitment and candidate sourcing, ensuring project teams were adequately staffed with skilled professionals.
+
+Fidelity Investments as Senior Manager - BI & Analytics (Sep 2018 – Apr 2019)
+- Spearheaded a team of 24 employees across various geographical locations, fostering collaboration & driving performance excellence.
+- Managed concurrent projects, overseeing the Business Intelligence team, RWS, Health Central, and Analytics teams.
+- Scoped, planned, and executed projects throughout their entire lifecycle, guaranteeing timely delivery within budget constraints and meeting quality standards.
+- Contributed strategic insights and innovative ideas derived from operational and customer needs to inform the development of the business plan, ensuring alignment with objectives.
+- Identified opportunities for change and process improvement, enhancing value delivery and optimizing the customer experience.
+
+TE Connectivity, Harrisburg, PA, USA as Senior Business Intelligence Manager (Mar 2016 – Sep 2017)
+- Led a geographically dispersed team of 20 employees, including off-shore resources.
+- Developed business intelligence reporting solutions and executed projects throughout their entire lifecycle, ensuring timely delivery within budget constraints and meeting quality standards.
+
+Overstock.com, Salt Lake City, UT, USA as Business Intelligence Lead (Nov 2010 – Dec 2015)
+Environment: Teradata 15, Oracle 10g, Business Objects XI 3.2, Web Intelligence, MicroStrategy 9.4.1
+
+Satyam Computers, USA & India as Project Manager (Apr 2007 – Oct 2010)
+- Client: OCTanner, Salt Lake City, UT (Jun 2009 – Oct 2010), Role: Manager - Business Intelligence. Environment: Teradata 15, Oracle 10g, Business Objects XI 3.2, Web Intelligence, MicroStrategy 9.4.1
+- Client: FORD Motors, Detroit, MI (Jun 2008 – May 2009), Role: Project Manager. Environment: Oracle 9i, Teradata, Business Objects XI r2, 6.5, Remedy, E-tracker.
+- Client: Citco Bank, Ireland (Apr 2007 – May 2008), Role: Project Manager. Environment: Oracle 9i, Business Objects XI r2
+
+PicMon Financial Services Pte Ltd., Singapore as Business Intelligence Consultant (Aug 2000 – Nov 2005)
+- Project: Flexcube Core Banking System Implementation (May 2003 – Nov 2005). Client: Banks – Brunei & Singapore. Role: Project Lead. Environment: Oracle 9i, Business Objects 6.1, 6.5
+- Project: E-Banking System (Aug 2000 – Apr 2003). Client: Banks – Malaysia, Brunei, Indonesia. Role: Team Lead, Architect, Team Member. Environment: Microsoft NT 4, MS-SQL 2000, iPlanet web server 4.1, WML, XML

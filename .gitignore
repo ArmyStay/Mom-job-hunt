@@ -1,0 +1,8 @@
+*.db
+digests/
+packets/
+__pycache__/
+*.pyc
+.venv/
+run.log
+config.local.json
