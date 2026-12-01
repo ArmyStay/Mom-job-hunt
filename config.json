@@ -284,40 +284,82 @@
   "apify_token": "",
   "apify_monthly_budget_usd": 5.0,
   "apify_result_limit": 50,
-  "apify_max_runs_per_pipeline_run": 2,
+  "apify_max_runs_per_pipeline_run": 3,
   "apify_run_timeout": 300,
   "apify_linkedin_company_details": false,
   "apify_queries": [
     {
+      "actor": "naukri",
+      "keywords": "Program Manager",
+      "location": "Chennai",
+      "jobAge": "7",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ]
+    },
+    {
       "actor": "linkedin",
       "keywords": "Program Manager",
       "location": "Chennai, Tamil Nadu, India",
-      "datePosted": "pastWeek"
+      "datePosted": "r604800"
+    },
+    {
+      "actor": "indeed",
+      "keywords": "Program Manager",
+      "location": "Chennai",
+      "country": "in",
+      "datePosted": "7"
+    },
+    {
+      "actor": "naukri",
+      "keywords": "Delivery Manager",
+      "location": "Chennai",
+      "jobAge": "7",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ]
     },
     {
       "actor": "linkedin",
       "keywords": "Delivery Manager",
       "location": "Chennai, Tamil Nadu, India",
-      "datePosted": "pastWeek"
+      "datePosted": "r604800"
+    },
+    {
+      "actor": "indeed",
+      "keywords": "Delivery Manager",
+      "location": "Chennai",
+      "country": "in",
+      "datePosted": "7"
+    },
+    {
+      "actor": "naukri",
+      "keywords": "Project Manager",
+      "location": "Remote",
+      "jobAge": "7",
+      "wfhType": [
+        "2",
+        "3"
+      ]
     },
     {
       "actor": "linkedin",
       "keywords": "Project Manager",
       "location": "Remote, India",
-      "datePosted": "pastWeek"
-    },
-    {
-      "actor": "indeed",
-      "keywords": "Program Manager",
-      "location": "Chennai, Tamil Nadu",
-      "country": "IN"
-    },
-    {
-      "actor": "indeed",
-      "keywords": "Delivery Manager",
-      "location": "Chennai, Tamil Nadu",
-      "country": "IN"
+      "datePosted": "r604800"
     }
   ],
-  "_apify_note": "Free plan = $5/month, no card, pauses (no overdraft) when spent. Token goes in config.local.json. Budget is pre-checked per run and actual cost is read back from usageTotalUsd."
+  "_apify_note": "Actors: valig/{naukri,linkedin,indeed}-jobs-scraper. Free-plan store prices 0.04c / 0.01c / 0.04c per result. 3 runs per pipeline run; queries rotate. Token goes in config.local.json.",
+  "apify_title_include": [
+    "Program Manager",
+    "Delivery Manager",
+    "Project Manager",
+    "Programme Manager",
+    "Delivery Head",
+    "PMO"
+  ]
 }

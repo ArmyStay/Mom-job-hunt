@@ -40,13 +40,25 @@ USAGE_FILE = ROOT / "apify_usage.json"
 API = "https://api.apify.com/v2"
 
 DEFAULT_ACTORS = {
-    "linkedin": "curious_coder/linkedin-jobs-scraper",
-    "indeed": "misceres/indeed-scraper",
+    # valig's trio: cheaper than the ones first wired, and all 100% run success.
+    # Prices are the FREE-plan store rates from each actor's own title
+    # ("$0.4/1K jobs"), not the volume-discounted "from" figure.
+    "linkedin": "valig/linkedin-jobs-scraper",
+    "indeed": "valig/indeed-jobs-scraper",
+    # Naukri is the one that matters: every TCS/Infosys/Wipro/HCLTech/
+    # LTIMindtree/Cognizant Chennai PM role is posted here. The ATS boards
+    # never carry them (see data/portal_only.csv).
+    "naukri": "valig/naukri-jobs-scraper",
 }
 
 # Published "from" prices per 1,000 results, used only to pre-check affordability
 # before spending anything. Actual cost comes from usageTotalUsd after the run.
-EST_COST_PER_RESULT = {"linkedin": 0.001, "indeed": 0.003}
+# Free-plan store prices per result, from each actor's title:
+#   valig/linkedin-jobs-scraper  $0.4/1K  -> 0.0004
+#   valig/indeed-jobs-scraper    $0.1/1K  -> 0.0001
+#   valig/naukri-jobs-scraper    $0.4/1K  -> 0.0004
+# Plus one actor-start fee per run (~$0.02 at default memory).
+EST_COST_PER_RESULT = {"linkedin": 0.0004, "indeed": 0.0001, "naukri": 0.0004}
 
 
 # ── budget ───────────────────────────────────────────────────────────────────
@@ -87,91 +99,131 @@ def _save(path, data):
 # ── actor runs ───────────────────────────────────────────────────────────────
 
 def _actor_input(actor_key, query, cfg):
-    """Build the input payload each actor expects. Schemas differ completely."""
+    """Build the input payload each actor expects. All three differ."""
     limit = int(cfg.get("apify_result_limit", 50))
+
     if actor_key == "linkedin":
+        # valig/linkedin-jobs-scraper. datePosted uses LinkedIn's r-codes.
         payload = {
             "keywords": query.get("keywords", ""),
             "location": query.get("location", "Chennai, Tamil Nadu, India"),
-            "limitPerSource": limit,
-            # Company details are a second request per job — pure cost, no value
-            # for matching. Off by default.
-            "scrapeCompany": bool(cfg.get("apify_linkedin_company_details", False)),
-            "autoConvertToAiSearch": True,
+            "datePosted": query.get("datePosted", "r604800"),
+            "limit": limit,
         }
-        if query.get("datePosted"):
-            payload["datePosted"] = query["datePosted"]
+        # Cheap pre-fetch title filtering where the actor supports it.
+        if cfg.get("apify_title_include"):
+            payload["titleInclude"] = cfg["apify_title_include"]
         return payload
 
-    # indeed
+    if actor_key == "naukri":
+        # valig/naukri-jobs-scraper. wfhType: 0=office, 2=remote, 3=hybrid.
+        payload = {
+            "keywords": query.get("keywords", ""),
+            "location": query.get("location", "Chennai"),
+            "sort": "f",              # sort by date — newest first
+            "jobAge": str(query.get("jobAge", "7")),
+            "limit": limit,
+        }
+        if query.get("wfhType"):
+            payload["wfhType"] = query["wfhType"]
+        return payload
+
+    # valig/indeed-jobs-scraper. ISO country code, lowercase in their example.
     return {
-        "position": query.get("keywords", ""),
+        "title": query.get("keywords", ""),
         "location": query.get("location", "Chennai"),
-        "country": query.get("country", "IN"),
-        "maxItemsPerSearch": limit,
-        "saveOnlyUniqueItems": True,
-        "parseCompanyDetails": False,
+        "country": query.get("country", "in"),
+        "limit": limit,
+        "datePosted": str(query.get("datePosted", "7")),
     }
 
 
-def _start_run(actor_id, payload, token):
-    r = requests.post(f"{API}/acts/{actor_id.replace('/', '~')}/runs",
-                      params={"token": token}, json=payload, timeout=60)
-    if r.status_code == 401:
-        raise RuntimeError("401 Unauthorized — the Apify token is wrong or revoked")
-    if r.status_code == 402:
-        raise RuntimeError("402 Payment Required — the free $5 credit is exhausted")
-    r.raise_for_status()
-    return r.json()["data"]
-
-
-def _wait(run_id, token, timeout=300):
-    deadline = time.time() + timeout
-    while time.time() < deadline:
-        r = requests.get(f"{API}/actor-runs/{run_id}", params={"token": token}, timeout=30)
-        r.raise_for_status()
-        data = r.json()["data"]
-        if data["status"] in ("SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"):
-            return data
-        time.sleep(5)
-    return {}
-
-
-def _items(dataset_id, token, limit):
-    r = requests.get(f"{API}/datasets/{dataset_id}/items",
-                     params={"token": token, "format": "json", "limit": limit},
-                     timeout=60)
-    r.raise_for_status()
-    return r.json()
+def _clean(html_or_text):
+    """Strip tags from HTML descriptions without pulling in a parser."""
+    import re
+    if not html_or_text:
+        return ""
+    text = re.sub(r"<[^>]+>", " ", str(html_or_text))
+    return re.sub(r"\s+", " ", text).strip()
 
 
 def _parse(actor_key, rows, query):
     jobs = []
     for row in rows:
         if actor_key == "linkedin":
+            # valig/linkedin-jobs-scraper shape
             title = row.get("title", "")
             company = row.get("companyName", "") or "unknown"
             location = row.get("location", "") or ""
-            url = row.get("link", "")
-            desc = row.get("descriptionText") or ""
-            posted = str(row.get("postedAt", "") or "")
-            salary = ", ".join(row.get("salaryInfo") or []) if isinstance(row.get("salaryInfo"), list) else str(row.get("salaryInfo") or "")
-            workplace = " ".join(row.get("workplaceTypes") or []) if isinstance(row.get("workplaceTypes"), list) else ""
-            remote = "remote" in workplace.lower() or "remote" in location.lower()
-            job_id = str(row.get("id", "") or url)
-        else:  # indeed
-            title = row.get("positionName", "")
-            company = row.get("company", "") or "unknown"
-            location = row.get("location", "") or ""
-            # Indeed's scraper resolves the employer's own apply link — prefer it
-            # so a role points at the company rather than an Indeed interstitial.
-            url = row.get("externalApplyLink") or row.get("url", "")
-            desc = row.get("description", "") or ""
-            posted = str(row.get("postedAt", "") or "")
+            url = row.get("url", "")
+            desc = row.get("description") or ""
+            posted = str(row.get("postedDate", "") or "")
             salary = str(row.get("salary") or "")
-            jt = " ".join(row.get("jobType") or []) if isinstance(row.get("jobType"), list) else ""
-            remote = "remote" in location.lower() or "remote" in jt.lower()
+            apply_type = str(row.get("applyType") or "").upper()
+            remote = "remote" in location.lower()
             job_id = str(row.get("id", "") or url)
+
+        elif actor_key == "naukri":
+            # valig/naukri-jobs-scraper — nested shape, quite different.
+            title = row.get("title", "") or ""
+            company_obj = row.get("company") or {}
+            company = (company_obj.get("name") if isinstance(company_obj, dict)
+                       else str(company_obj)) or "unknown"
+            # locations is a list of {label: "Chennai"}; join them all.
+            locs = row.get("locations") or []
+            labels = [l.get("label", "") for l in locs if isinstance(l, dict)]
+            if not labels:
+                labels = [str(row.get("location", "") or "")]
+            location = ", ".join(x for x in labels if x)
+            url = row.get("url", "")
+            desc_obj = row.get("description") or {}
+            desc = (desc_obj.get("full") if isinstance(desc_obj, dict)
+                    else str(desc_obj)) or ""
+            desc = _clean(desc)
+            # Naukri's createdDate is epoch millis, sometimes a date string.
+            created = row.get("createdDate")
+            if isinstance(created, (int, float)):
+                from datetime import datetime
+                posted = datetime.fromtimestamp(created / 1000).strftime("%Y-%m-%d")
+            else:
+                posted = str(row.get("createdDateText", "") or "")
+            sal = row.get("salary") or {}
+            salary = sal.get("label", "") if isinstance(sal, dict) else str(sal)
+            # wfhType: 0 office, 2 remote, 3 hybrid
+            wfh = str(row.get("wfhType", "") or "")
+            remote = wfh == "2" or "remote" in location.lower()
+            job_id = str(row.get("id", "") or url)
+            apply_type = ""
+
+        else:  # indeed
+            # valig/indeed-jobs-scraper shape
+            title = row.get("title", "") or ""
+            employer = row.get("employer") or {}
+            company = (employer.get("name") if isinstance(employer, dict)
+                       else str(employer)) or "unknown"
+            loc = row.get("location") or {}
+            if isinstance(loc, dict):
+                location = ", ".join(
+                    x for x in (loc.get("city"), loc.get("admin1Code"), loc.get("countryName")) if x
+                )
+            else:
+                location = str(loc)
+            # jobUrl is the EMPLOYER's own posting (e.g. jobs.citi.com);
+            # url is the Indeed interstitial. Prefer the employer.
+            url = row.get("jobUrl") or row.get("url", "")
+            desc_obj = row.get("description") or {}
+            desc = _clean(desc_obj.get("text") if isinstance(desc_obj, dict)
+                          else str(desc_obj))
+            posted = str(row.get("datePublished", "") or "")[:10]
+            pay = row.get("baseSalary") or {}
+            if isinstance(pay, dict) and pay.get("min"):
+                cur = pay.get("currencyCode", "")
+                salary = f"{cur} {pay.get('min')}-{pay.get('max')} {pay.get('unitOfWork','')}".strip()
+            else:
+                salary = ""
+            remote = "remote" in location.lower()
+            job_id = str(row.get("key", "") or url)
+            apply_type = ""
 
         jobs.append(Job(
             id=job_id, title=title.strip(), company=company.strip(),

@@ -17,63 +17,98 @@ fetch (Adzuna, Jooble, ATS feeds, remote boards)
 
 
 
-## LinkedIn + Indeed via Apify — where the Chennai PM jobs actually are
+## Naukri + LinkedIn + Indeed via Apify
 
-Naukri, LinkedIn and Indeed hold most Chennai PM roles, and none allow scraping
-from your own account without ban risk. Apify runs the scraping on their
-infrastructure, so **your LinkedIn account is never touched**.
+**This is the route to the IT-services giants.** Naukri is where every TCS,
+Infosys, Wipro, HCLTech, LTIMindtree and Cognizant Chennai PM role is posted.
+The ATS boards never carry them (see `data/portal_only.csv`), so without this
+source those companies are invisible to the pipeline.
 
-**Free plan: $5 of usage per month, no credit card**, resets monthly, and simply
-pauses when spent — no overdraft, no auto-upgrade. Passes the no-card rule.
+Apify runs the scraping on their infrastructure. **Her LinkedIn and Naukri
+accounts are never touched**, which is why this is safe where scraping those
+sites directly is not.
 
-### What $5 buys
+### Actors and real free-plan prices
 
-Actual prices from the actors' own pages:
+Each actor's headline ("$0.4/1K jobs") is the **free-plan store price**. The
+"from $0.28" in the Pricing box is the volume-discounted Gold tier — **not what
+you pay**. Costs below use the free-plan numbers.
 
-| Actor | Price | 50 results |
+| Actor | Free-plan price | 50 results |
 |---|---|---|
-| `curious_coder/linkedin-jobs-scraper` | **$1.00 / 1,000** | ~$0.05 |
-| `misceres/indeed-scraper` | **$3.00 / 1,000** | ~$0.15 |
+| `valig/naukri-jobs-scraper` | **$0.4 / 1K** | $0.020 |
+| `valig/linkedin-jobs-scraper` | **$0.4 / 1K** | $0.020 |
+| `valig/indeed-jobs-scraper` | **$0.1 / 1K** | $0.005 |
 
-Plus Apify compute (~$0.20/CU). At 2 runs per pipeline run that is **~$0.20 a
-day, or 25 pipeline runs a month** — daily fits.
+Plus an actor-start fee (~$0.02) per run. Three runs per pipeline run ≈ **$0.16
+a day → ~31 runs a month** inside the $5 free credit.
 
-Cost is **read back from the run's `usageTotalUsd`**, not estimated, so the
-tracker uses real numbers. A pre-check skips a run whose estimated cost exceeds
-the remaining budget, so it never hits a hard 402 halfway through the month.
+### Why these three and not others
 
-```powershell
-py sources/apify_jobs.py
-```
-```
-Apify budget for 2026-12: $0.00 of $5.00 used ($5.00 left)
-Runs affordable at that rate: 25
-
-Configured searches:
-  [linkedin] Program Manager    Chennai, Tamil Nadu, India
-  [linkedin] Delivery Manager   Chennai, Tamil Nadu, India
-  [indeed  ] Program Manager    Chennai, Tamil Nadu
-```
+- **`cheap_scraper/linkedin-job-scraper`** ($0.70/1k) has excellent `jobTitleInclude`
+  filtering that is *not billed*, but it costs 75% more per result. Our own
+  `is_relevant()` filters locally for free, so the extra price buys nothing.
+  It is also LinkedIn-only despite the "works with n8n/Make/Zapier/Sheets"
+  wording — those are output destinations, not job sources.
+- **`curious_coder/linkedin-jobs-scraper`** ($1.00/1k) and
+  **`misceres/indeed-scraper`** ($3.00/1k) were the first choice and are 2.5×
+  and 30× more expensive for the same data.
+- **`muhammetakkurtt/naukri-job-scraper`** is $0.80/1k — double, for filters
+  this pipeline does not need.
+- **`valig/glassdoor-jobs-scraper`** overlaps Indeed's data at 4× the price.
 
 ### Setup
 
-1. https://console.apify.com/sign-up (**no card**)
-2. Settings → Integrations → API token → copy
-3. Put it in `config.local.json`:
+**1. Get the token** — https://console.apify.com/settings/integrations
+→ *Personal API tokens*. It looks like `apify_api_...`.
+
+**2. Put it in `config.local.json`** (never `config.json` — that file is public):
 
 ```json
 { "apify_token": "apify_api_..." }
 ```
 
+**3. Verify without spending anything:**
+
+```powershell
+py tools/test_apify.py
+```
+
+It confirms the token, shows your plan and remaining credit, and charges nothing.
+
+**4. One real run to prove the Naukri parser (costs ~$0.02):**
+
+```powershell
+py tools/test_apify.py --run
+```
+
+This runs a single 5-result Naukri search and prints every parsed field plus
+whether each job survives the Chennai filter. If those fields look right, the
+whole source is working.
+
+**5. Check the budget any time:**
+
+```powershell
+py sources/apify_jobs.py
+```
+
+### Budget safety
+
+Dollar spend is read back from each run's `usageTotalUsd`, not estimated. A
+pre-check skips any run whose projected cost exceeds the remaining budget, so it
+cannot hit a hard 402 mid-month. `apify_queries` rotate so all eight searches
+get covered rather than the first three running every day.
+
 ### Two things worth knowing
 
-**Indeed returns the employer's own apply link.** Its scraper resolves
-`externalApplyLink` to the company's portal rather than an Indeed interstitial,
-and the parser prefers it. That is the difference between a link that might
-lead to a submit-able form and one that dead-ends.
+**Indeed returns the employer's own apply link.** Its `jobUrl` field resolves to
+the company's portal (e.g. `jobs.citi.com`) rather than an Indeed interstitial,
+and the parser prefers it — the employer form is the only kind that can ever be
+auto-submitted.
 
-**LinkedIn company details are off by default.** `scrapeCompany` makes a second
-request per job — pure cost, no value for matching.
+**Naukri's output is nested** (`company{}`, `locations[]`, `description{}`,
+`salary{}`, epoch-millisecond dates). The parser flattens all of it; that work
+is already done and tested.
 
 ## Google Jobs via SerpApi — the route to TCS/Infosys/Naukri
 
