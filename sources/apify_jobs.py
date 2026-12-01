@@ -380,5 +380,11 @@ if __name__ == "__main__":
             print(f"  ${r['usd']:.3f}  {r['results']:3} results  {r['actor']}")
     print("\nConfigured searches:")
     for q in cfg.get("apify_queries") or []:
-        print(f"  [{q.get('actor','linkedin'):8}] {q.get('keywords',''):34} "
-              f"{q.get('location','')}")
+        if q.get("searchUrl"):
+            # Show the meaningful part of the URL, not the whole thing.
+            from urllib.parse import unquote
+            tail = unquote(q["searchUrl"]).split("naukri.com/")[-1]
+            print(f"  [{q.get('actor','naukri'):8}] {tail[:70]}")
+        else:
+            print(f"  [{q.get('actor','linkedin'):8}] {q.get('keywords',''):34} "
+                  f"{q.get('location','')}")
