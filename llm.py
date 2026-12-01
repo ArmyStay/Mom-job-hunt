@@ -116,13 +116,18 @@ def get_client(cfg):
 
 
 def sanitize_resume(text):
-    """Strip email/phone lines before sending the resume to a cloud LLM."""
+    """Mask contact details before sending the resume to a cloud LLM.
+
+    Masks in place rather than dropping lines: the old version deleted the
+    whole contact line, which also threw away the city, and it could eat any
+    body bullet containing a 10-digit figure. Name and location are kept —
+    they are not sensitive and the model needs them for tailoring.
+    """
     out = []
     for line in text.splitlines():
-        if "@" in line and "." in line:  # email
-            continue
-        if "+91" in line or re.search(r"\b\d{10}\b", line):  # phone
-            continue
+        line = re.sub(r"[\w.+-]+@[\w-]+\.[\w.]+", "[email]", line)
+        line = re.sub(r"\+\d{1,3}[\s-]?\d{4,5}[\s-]?\d{5}", "[phone]", line)
+        line = re.sub(r"\b\d{10}\b", "[phone]", line)
         out.append(line)
     return "\n".join(out)
 
@@ -216,8 +221,8 @@ def tailor_job(client, resume_text, job):
         f"DESCRIPTION:\n{(job.description or '')[:4000]}"
     )
     data = _parse_json(client.chat(TAILOR_SYSTEM, user, json_mode=True))
-    return {
-        "cover_letter": data.get("cover_letter", ""),
-        "resume_tweaks": data.get("resume_tweaks", ""),
-        "outreach_note": data.get("outreach_note", ""),
-    }
+    # All five keys must come back — write_packet() writes each to its own file,
+    # and the earlier version silently dropped tailored_resume/interview_prep.
+    keys = ("cover_letter", "resume_tweaks", "tailored_resume",
+            "interview_prep", "outreach_note")
+    return {k: data.get(k, "") for k in keys}

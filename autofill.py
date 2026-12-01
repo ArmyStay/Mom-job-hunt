@@ -1,71 +1,631 @@
 #!/usr/bin/env python3
-"""EXPERIMENTAL: open an ATS apply page and pre-fill basic fields.
+"""Fill an ATS application form from a pre-built packet. Does not decide to submit.
 
-A human reviews and clicks Submit. This never submits anything itself.
+This replaces the earlier 60-line version, which only understood
+name/email/phone/city/LinkedIn, called el.fill() on checkboxes (throws,
+swallowed), and never touched input[type=file] — the one field that actually
+matters, the resume upload.
 
-Setup: pip install playwright && playwright install chromium
-Usage: python autofill.py <apply_url> --packet packets/<dir>
+What this handles now:
+  - multi-signal label resolution (label[for], wrapping label, <legend>,
+    aria-labelledby, aria-label, placeholder, name/id, preceding sibling)
+  - text/textarea/select/combobox, radio groups, checkboxes
+  - file upload (resume PDF, auto-generated per packet by resume_pdf.py)
+  - iframes (Greenhouse embeds its form inside one)
+  - honeypot and hidden-field avoidance
+  - required-field validation after filling, so a submit that would fail is
+    caught before it happens
+  - full-page screenshots into audit/<date>/ for every attempt
+
+Default is fill-only. --submit is opt-in per run.
+
+Setup: pip install playwright reportlab && playwright install chromium
+
+Usage:
+  python autofill.py --list                        # packets ready to apply
+  python autofill.py --id 3 --dry-run              # fill one, screenshot, stay open
+  python autofill.py --id 3 --submit                # fill and submit one
+  python autofill.py --submit --max 3 --min-score 80  # batch, capped
+  python autofill.py --url https://... --dry-run   # arbitrary apply page
 """
 import argparse
+import difflib
 import json
+import re
 import sys
+import time
+from datetime import date
 from pathlib import Path
 
-# label/placeholder/name keywords -> answers.json key
-FIELD_MAP = [
-    (["full name", "first name", "name"], "full_name"),
-    (["email"], "email"),
-    (["phone", "mobile", "telephone"], "phone"),
-    (["location", "city", "address"], "current_location"),
-    (["linkedin"], "linkedin_url"),
-]
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
+
+import answers as answer_bank
+
+AUDIT = ROOT / "audit"
+PROFILE = ROOT / ".chrome-profile"
+
+# Entry URL, submit selector, and the ATS's own success wording.
+ATS = {
+    "greenhouse": {
+        "enter": lambda u: u,
+        "submit": "#submit_app, button[type=submit], input[type=submit]",
+        "success": ("thank you for applying", "application received", "application submitted"),
+    },
+    "lever": {
+        "enter": lambda u: u,
+        "submit": "button[type=submit], .postings-btn-submit",
+        "success": ("thank you", "application submitted", "we've received"),
+    },
+    "ashby": {
+        "enter": lambda u: u,
+        "submit": "button[type=submit]",
+        "success": ("application submitted", "thank you for applying", "received your application"),
+    },
+    "workable": {
+        "enter": lambda u: u,
+        "submit": "button[type=submit]",
+        "success": ("thank you", "application submitted", "successfully"),
+    },
+    "smartrecruiters": {
+        "enter": lambda u: u,
+        "submit": "button[type=submit]",
+        "success": ("thank you", "application submitted", "we have received"),
+    },
+}
+
+SUBMITTABLE = tuple(ATS)
+
+LABEL_JS = r"""
+el => {
+  // innerText is browser-richer but can be empty (hidden nodes) or missing
+  // entirely (some DOM engines) — always fall back to textContent.
+  const txt = n => (n ? (n.innerText || n.textContent || '') : '');
+  const bits = [];
+  if (el.id) {
+    try {
+      const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (l) bits.push(txt(l));
+    } catch (e) {}
+  }
+  const anc = el.closest('label');
+  if (anc) bits.push(txt(anc));
+  const fs = el.closest('fieldset');
+  if (fs) { const lg = fs.querySelector('legend'); if (lg) bits.push(txt(lg)); }
+  const alb = el.getAttribute('aria-labelledby');
+  if (alb) alb.split(/\s+/).forEach(i => {
+    const t = document.getElementById(i); if (t) bits.push(txt(t));
+  });
+  ['aria-label','placeholder','name','id','data-testid','autocomplete','title']
+    .forEach(a => { const v = el.getAttribute(a); if (v) bits.push(v); });
+  const prev = el.previousElementSibling;
+  if (prev) bits.push(txt(prev));
+  const par = el.parentElement;
+  if (par) bits.push(txt(par).slice(0, 160));
+  return bits.join(' | ').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+"""
+
+HONEYPOT = re.compile(r"honeypot|bot[\s_-]*field|leave[\s_-]*blank|do[\s_-]*not[\s_-]*fill", re.I)
+
+
+def _shout(msg):
+    print(msg, flush=True)
+
+
+def _label_of(el):
+    try:
+        return el.evaluate(LABEL_JS) or ""
+    except Exception:
+        return ""
+
+
+def _is_fillable(el):
+    """Skip hidden, disabled, readonly, and honeypot inputs."""
+    try:
+        info = el.evaluate(
+            """e => {
+                const st = getComputedStyle(e);
+                const r = e.getBoundingClientRect();
+                return {
+                  tag: e.tagName, type: (e.type||'').toLowerCase(),
+                  hidden: e.type === 'hidden',
+                  disabled: e.disabled || e.readOnly,
+                  offscreen: st.display === 'none' || st.visibility === 'hidden'
+                             || r.width === 0 || r.height === 0,
+                  tabindex: e.getAttribute('tabindex'),
+                  name: e.getAttribute('name') || '',
+                  id: e.getAttribute('id') || '',
+                  value: e.value || ''
+                };
+            }"""
+        )
+    except Exception:
+        return False, {}
+    if info.get("hidden") or info.get("disabled") or info.get("offscreen"):
+        return False, info
+    if info.get("tabindex") == "-1":
+        return False, info
+    if HONEYPOT.search(info.get("name", "") + " " + info.get("id", "")):
+        return False, info
+    return True, info
+
+
+def _usable(options):
+    out = []
+    for v, t in options:
+        t = (t or "").strip()
+        if not t or t.lower() in ("select", "please select", "select an option", "--",
+                                  "choose", "select...", "-", "please choose"):
+            continue
+        out.append((v, t))
+    return out
+
+
+def _is_negative(opt_text):
+    """Option text that would answer the opposite of what we mean."""
+    return bool(re.search(r"^\W*(no|not|none|n\/a|never)\b", opt_text.lower()))
+
+
+def _bucket_match(value, options):
+    """Match a numeric answer against range options: 22 -> "16-20", "20+ years"."""
+    m = re.search(r"\b(\d{1,2})\b", value or "")
+    if not m:
+        return None
+    n = int(m.group(1))
+    best, best_d = None, None
+    for v, t in _usable(options):
+        bm = answer_bank.NUMERIC_BUCKET.search(t.lower())
+        if not bm:
+            continue
+        if bm.group(3):
+            lo, hi = int(bm.group(3)), 10**6
+        else:
+            lo, hi = int(bm.group(1)), int(bm.group(2))
+        if lo <= n <= hi:
+            return v
+        d = min(abs(n - lo), abs(n - hi))
+        if best_d is None or d < best_d:
+            best, best_d = v, d
+    return best
+
+
+def _match_option(value, options, key=None):
+    """Pick an option value for a desired answer.
+
+    Precedence, strictest first:
+      1. exact option text
+      2. numeric buckets        ("22" -> "16-20 years")
+      3. preferences that the answer itself mentions ("15 days" -> "15")
+      4. option text contained in a prose answer (not a negation)
+      5. generic per-key preferences, only for short categorical answers
+      6. fuzzy ratio >= 0.8
+
+    Fuzzy is last because it is least reliable on short option text, and
+    generic preferences are gated on answer length so a long sentence cannot
+    accidentally pull in the first preference in the list.
+    """
+    want = (value or "").lower().strip()
+    if not want:
+        return None
+    opts = _usable(options)
+    if not opts:
+        return None
+
+    for v, t in opts:
+        if want == t.lower():
+            return v
+
+    # Only bucket-match a genuinely numeric answer. "zzzz" must never be
+    # coerced into "16-20 years" just because it is the nearest option.
+    if re.fullmatch(r"\s*\d{1,2}(?:\s*(?:\+|years?|yrs?))?\s*", want):
+        bucket = _bucket_match(want, opts)
+        if bucket is not None:
+            return bucket
+
+    prefs = answer_bank.OPTION_PREFS.get(key or "", [])
+    for pref in [p for p in prefs if p in want]:
+        for v, t in opts:
+            if pref in t.lower():
+                return v
+
+    for v, t in opts:
+        tl = t.lower()
+        if len(tl) >= 3 and tl in want and not _is_negative(tl):
+            return v
+
+    # Slightly longer allowance for the sentence-shaped answers
+    # ("Chennai only, or fully remote (India)"); still short of a paragraph.
+    if len(want) <= 45:
+        for pref in prefs:
+            # The preference must be a real token in the answer ("20+",
+            # "immediate"), not a bare prefix of an unrelated word — otherwise
+            # "zzzz" matches the "20+" years preference via its leading "2".
+            if not re.search(r"(?<![a-z0-9])" + re.escape(pref), want):
+                continue
+            for v, t in opts:
+                if pref in t.lower():
+                    return v
+
+    for v, t in opts:
+        if difflib.SequenceMatcher(None, want, t.lower()).ratio() >= 0.8 \
+                and not (_is_negative(t) and not _is_negative(want)):
+            return v
+    return None
+
+
+def _fill_select(el, value, key=None):
+    opts = el.evaluate("e => [...e.options].map(o => [o.value, o.textContent])")
+    chosen = _match_option(value, opts, key)
+    if chosen is None:
+        return False
+    el.select_option(value=chosen)
+    return True
+
+
+def _fill_radio_group(scope, el, value, key=None):
+    name = el.get_attribute("name")
+    if not name:
+        return False
+    want = (value or "").lower()
+    radios = scope.query_selector_all(f"input[type=radio][name='{name}']")
+    for pref in answer_bank.OPTION_PREFS.get(key or "", []):
+        for r in radios:
+            if pref in _label_of(r):
+                if not r.is_checked():
+                    r.check()
+                return True
+    for r in scope.query_selector_all(f"input[type=radio][name='{name}']"):
+        lab = _label_of(r)
+        cand = [lab]
+        try:
+            cand.append((r.evaluate("e => e.value") or "").lower())
+        except Exception:
+            pass
+        for c in cand:
+            c = (c or "").lower()
+            if not c:
+                continue
+            if c in want or want in c or difflib.SequenceMatcher(None, want, c).ratio() >= 0.6:
+                if not r.is_checked():
+                    r.check()
+                return True
+    return False
+
+
+def fill_form(scope, answers, resume_pdf=None, cover_letter=None):
+    """Fill every resolvable field in a page or frame.
+
+    Returns (filled_count, unfilled_required_labels, filled_labels).
+    """
+    filled, labels_done, skipped_required = 0, [], []
+
+    for el in scope.query_selector_all("input, textarea, select"):
+        ok, info = _is_fillable(el)
+        if not ok:
+            continue
+        tag, kind = info.get("tag", ""), info.get("type", "text")
+        label = _label_of(el)
+
+        if kind == "file":
+            if resume_pdf:
+                try:
+                    el.set_input_files(str(resume_pdf))
+                    filled += 1
+                    labels_done.append(f"FILE:{label[:60]}")
+                except Exception as e:
+                    _shout(f"  [warn] resume upload failed: {e}")
+            continue
+        if kind in ("submit", "button", "image", "reset", "search"):
+            continue
+
+        key = answer_bank.key_for(label, answers)
+        value = answers.get(key) if key else ""
+
+        if kind in ("radio", "checkbox"):
+            if not value:
+                continue
+            try:
+                if kind == "radio":
+                    got = _fill_radio_group(scope, el, value, key)
+                else:
+                    got = True if not el.is_checked() else False
+                    if got:
+                        el.check()
+                if got:
+                    filled += 1
+                    labels_done.append(f"{kind}:{label[:50]}")
+            except Exception:
+                continue
+            continue
+
+        if not value:
+            continue
+
+        try:
+            if tag == "SELECT":
+                got = _fill_select(el, value, key)
+            else:
+                el.fill(str(value))
+                got = True
+            if got:
+                filled += 1
+                labels_done.append(f"{tag}:{label[:50]}")
+                time.sleep(0.04)
+        except Exception:
+            continue
+
+    # Cover letter into the first free-text "additional information"-style box.
+    if cover_letter:
+        for ta in scope.query_selector_all("textarea"):
+            try:
+                lab = _label_of(ta)
+                if answer_bank.key_for(lab, answers):
+                    continue
+                if any(k in lab for k in ("cover", "additional", "message", "comment",
+                                          "note", "anything else", "why")):
+                    if not (ta.input_value() or "").strip():
+                        ta.fill(cover_letter[:4000])
+                        filled += 1
+                        labels_done.append("TEXTAREA:cover letter")
+                    break
+            except Exception:
+                continue
+
+    # Required-field validation — the bit that prevents bad submits.
+    for el in scope.query_selector_all("[required], [aria-required='true']"):
+        ok, info = _is_fillable(el)
+        if not ok:
+            continue
+        try:
+            if info.get("tag") == "SELECT":
+                good = el.evaluate("e => e.selectedIndex > 0")
+            elif info.get("type") in ("radio", "checkbox"):
+                name = info.get("name", "")
+                good = el.evaluate(
+                    "e => e.name ? !!document.querySelector(`input[name='${e.name}']:checked`) : e.checked")
+            else:
+                good = bool((el.input_value() or "").strip())
+            if not good:
+                skipped_required.append(_label_of(el)[:70])
+        except Exception:
+            continue
+
+    return filled, skipped_required, labels_done
+
+
+def open_session(p, headless=None):
+    """Persistent Chrome profile: stable fingerprint and cookies across runs.
+
+    Uses the installed Chrome rather than bundled Chromium when available —
+    a fresh Chromium profile every run looks like a bot.
+    """
+    if headless is None:
+        headless = False
+    PROFILE.mkdir(exist_ok=True)
+    kwargs = dict(headless=headless, viewport={"width": 1366, "height": 900},
+                  args=["--disable-blink-features=AutomationControlled",
+                        "--start-maximized"])
+    try:
+        ctx = p.chromium.launch_persistent_context(str(PROFILE), channel="chrome", **kwargs)
+    except Exception:
+        ctx = p.chromium.launch_persistent_context(str(PROFILE), **kwargs)
+    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+    return ctx, page
+
+
+def looks_submitted(page, url_before, success_phrases=()):
+    if page.url != url_before and not re.search(r"/apply|/application", page.url):
+        return True
+    try:
+        body = (page.inner_text("body") or "").lower()
+    except Exception:
+        return False
+    phrases = success_phrases or ("thank you for applying", "application received",
+                                  "application submitted", "thanks for applying",
+                                  "we've received your application")
+    return any(s in body for s in phrases)
+
+
+def _form_scope(page):
+    """Greenhouse embeds its form in an iframe; pick the frame with most inputs."""
+    best, best_n = page, -1
+    for f in page.frames:
+        try:
+            n = len(f.query_selector_all("input, textarea, select"))
+        except Exception:
+            continue
+        if n > best_n:
+            best, best_n = f, n
+    return best
+
+
+def build_pdf_for(packet, cfg):
+    try:
+        import resume_pdf
+    except Exception as e:
+        _shout(f"  [warn] resume_pdf unavailable: {e}")
+        return None
+    try:
+        return resume_pdf.from_packet(packet, cfg)
+    except Exception as e:
+        _shout(f"  [warn] PDF build failed: {e}")
+        return None
+
+
+def apply_one(page, job, packet, cfg, answers, do_submit=False):
+    src = (job.get("source") or "").lower()
+    adapter = ATS.get(src)
+    if not adapter:
+        return {"skipped": f"source '{src}' is not ATS-submittable — apply manually"}
+
+    day = AUDIT / date.today().isoformat()
+    day.mkdir(parents=True, exist_ok=True)
+    tag = re.sub(r"[^a-z0-9]+", "-", f"{job.get('company','')}-{job.get('title','')}".lower())[:60]
+    shot = day / f"{tag}.png"
+
+    rec = {"company": job.get("company"), "title": job.get("title"),
+           "source": src, "url": job.get("url")}
+    try:
+        pdf = build_pdf_for(packet, cfg)
+        cover = ""
+        cl = Path(packet) / "cover_letter.txt"
+        if cl.exists():
+            cover = cl.read_text().strip()
+            if cover.lower().startswith("llm unavailable"):
+                cover = ""
+
+        url = adapter["enter"](job["url"])
+        page.goto(url, wait_until="domcontentloaded", timeout=45000)
+        page.wait_for_timeout(2500)
+        scope = _form_scope(page)
+        try:
+            scope.wait_for_selector("input, textarea", timeout=8000)
+        except Exception:
+            pass
+
+        filled, missed, done = fill_form(scope, answers, pdf, cover)
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(shot), full_page=True)
+        rec.update(filled=filled, missing_required=missed,
+                   fields=done[:25], screenshot=str(shot))
+
+        if not do_submit:
+            rec["mode"] = "dry-run (form filled, nothing submitted)"
+            return rec
+
+        if missed:
+            rec["mode"] = "submit refused"
+            rec["reason"] = "required fields still empty — answer them, then re-run"
+            return rec
+
+        before = page.url
+        page.click(adapter["submit"], timeout=15000)
+        page.wait_for_timeout(5000)
+        page.screenshot(path=str(day / f"{tag}-after.png"), full_page=True)
+        ok = looks_submitted(page, before, adapter["success"])
+        rec["submitted"] = ok
+        rec["mode"] = "submitted" if ok else "submitted (unconfirmed — check screenshot)"
+    except Exception as e:
+        rec["error"] = str(e)[:400]
+    return rec
+
+
+def queue_from_tracker(min_score=80, limit=5):
+    import tracker
+    rows = tracker.list_tracked()
+    applied = {(r["dedupe_key"] or "").lower() for r in rows if r["status"] == "applied"}
+    out = []
+    for r in rows:
+        if r["status"] != "packet_ready":
+            continue
+        if (r["dedupe_key"] or "").lower() in applied:
+            continue
+        if (r["score"] or 0) < min_score:
+            continue
+        pkt = ROOT / (r["packet_path"] or "")
+        if not pkt.exists():
+            continue
+        out.append((r, pkt))
+        if len(out) >= limit:
+            break
+    return out
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Experimental ATS form pre-fill")
-    ap.add_argument("url")
-    ap.add_argument("--packet", required=True)
+    ap = argparse.ArgumentParser(description="Fill/submit ATS application forms")
+    ap.add_argument("--id", type=int, help="tracker id (see --list)")
+    ap.add_argument("--url", help="arbitrary apply URL (dry-run only, no packet)")
+    ap.add_argument("--list", action="store_true", help="show packets ready to apply")
+    ap.add_argument("--dry-run", action="store_true", help="fill only (default)")
+    ap.add_argument("--submit", action="store_true", help="actually submit")
+    ap.add_argument("--max", type=int, default=3, help="max jobs in a batch")
+    ap.add_argument("--min-score", type=int, default=80)
+    ap.add_argument("--headless", action="store_true")
+    ap.add_argument("--pause", action="store_true", help="keep browser open until Enter")
     args = ap.parse_args()
+
+    if args.list:
+        import tracker
+        rows = tracker.list_tracked()
+        if not rows:
+            _shout("No tracked jobs yet. Run: python job_agent.py")
+            return
+        for r in rows:
+            flag = "" if (r["source_ok"] if "source_ok" in r.keys() else True) else ""
+            _shout(f"#{r['id']:<4} [{r['status']:<13}] score={r['score']:<4} "
+                   f"{r['title'][:44]:<44} @ {r['company'][:22]} {flag}")
+        return
+
+    cfg = json.loads((ROOT / "config.json").read_text())
+    aa = cfg.get("auto_apply", {})
+    do_submit = args.submit and not aa.get("kill_switch")
+
+    if do_submit and not aa.get("enabled"):
+        _shout("auto_apply.enabled is false in config.json — refusing to submit.")
+        _shout("Set it to true once you have reviewed 20 dry-run screenshots.")
+        return
 
     try:
         from playwright.sync_api import sync_playwright
     except ImportError:
-        print("Playwright not installed. Run: pip install playwright && playwright install chromium")
+        _shout("Playwright not installed: pip install playwright && playwright install chromium")
         sys.exit(1)
 
-    answers = json.loads((Path(args.packet) / "answers.json").read_text())
+    if args.url and not args.id:
+        jobs = [({"url": args.url, "company": "manual", "title": "manual", "source": "greenhouse"},
+                 None)]
+    else:
+        rows = queue_from_tracker(args.min_score, args.max)
+        if args.id:
+            rows = [x for x in rows if x[0]["id"] == args.id] or rows
+        while rows and len([x for x in rows if x[0]["id"]]) > args.max:
+            rows.pop()
+        jobs = []
+        for r, pkt in rows:
+            job = json.loads((pkt / "job.json").read_text())
+            job.setdefault("url", r["url"])
+            job.setdefault("source", "unknown")
+            jobs.append((job, pkt))
 
+    if not jobs:
+        _shout(f"Nothing queued at score >= {args.min_score}. Try a lower --min-score.")
+        return
+
+    _shout(f"{len(jobs)} job(s) | mode={'SUBMIT' if do_submit else 'DRY-RUN'}")
+    results = []
     with sync_playwright() as p:
-        browser = p.chromium.launch(headless=False)
-        page = browser.new_page()
-        page.goto(args.url)
-        page.wait_for_timeout(2000)
+        ctx, page = open_session(p, args.headless)
+        for job, pkt in jobs:
+            _shout(f"\n→ {job.get('title')} @ {job.get('company')}")
+            answers = answer_bank.resolve(cfg, job, pkt)
+            if not answers.get("expected_salary"):
+                _shout("  [note] expected_salary is blank — salary fields will be skipped "
+                       "(set auto_apply.expected_salary in config.json)")
+            rec = apply_one(page, job, pkt, cfg, answers, do_submit)
+            _shout("  " + json.dumps({k: v for k, v in rec.items() if k != "fields"}))
+            results.append(rec)
+            if rec.get("submitted") and pkt is not None:
+                try:
+                    import tracker
+                    tracker.set_status(
+                        [r["id"] for r, q in queue_from_tracker(0, 999) if q == pkt][0],
+                        "applied", notes=f"auto-submitted {date.today().isoformat()}",
+                    )
+                except Exception:
+                    pass
+            time.sleep(2)
+        if args.pause:
+            input("\nBrowser stays open. Press Enter to close…")
+        ctx.close()
 
-        filled = 0
-        for el in page.query_selector_all("input, textarea"):
-            try:
-                label = ""
-                for attr in ["placeholder", "name", "id", "aria-label"]:
-                    label += " " + (el.get_attribute(attr) or "")
-                # associated <label> text
-                el_id = el.get_attribute("id")
-                if el_id:
-                    lab = page.query_selector(f"label[for='{el_id}']")
-                    if lab:
-                        label += " " + (lab.inner_text() or "")
-                label = label.lower()
-                for keywords, key in FIELD_MAP:
-                    if any(k in label for k in keywords) and answers.get(key):
-                        el.fill(str(answers[key]))
-                        filled += 1
-                        break
-            except Exception:
-                continue
-
-        print(f"Filled {filled} field(s). Review the form and click Submit yourself.")
-        print("Press Enter here when you are done (the browser will close).")
-        input()
-        browser.close()
+    day = AUDIT / date.today().isoformat()
+    day.mkdir(parents=True, exist_ok=True)
+    with open(day / "run.jsonl", "a") as f:
+        for r in results:
+            f.write(json.dumps(r) + "\n")
+    ok = sum(1 for r in results if r.get("submitted"))
+    _shout(f"\nDone. {len(results)} attempted, {ok} submitted. Audit: {day}")
 
 
 if __name__ == "__main__":
