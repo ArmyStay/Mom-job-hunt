@@ -28,9 +28,25 @@ SKILL_KEYWORDS = [
 
 
 class OllamaClient:
-    def __init__(self, base_url, model):
+    """Ollama chat client.
+
+    Sends explicit options because the defaults are poor for this workload:
+      - num_ctx: Ollama's default context is small; a job description plus
+        resume plus output easily exceeds it and gets silently truncated.
+      - temperature: scoring/tailoring should be repeatable, not creative.
+      - think: hybrid "thinking" models (Qwen3, Gemma 4, DeepSeek-R1) spend
+        seconds reasoning before answering. For "score this job 1-100" that is
+        wasted time and tokens, so it is off by default and configurable.
+    """
+
+    def __init__(self, base_url, model, num_ctx=8192, temperature=0.2,
+                 think=None, keep_alive="10m"):
         self.base_url = base_url.rstrip("/")
         self.model = model
+        self.num_ctx = num_ctx
+        self.temperature = temperature
+        self.think = think
+        self.keep_alive = keep_alive
 
     def available(self):
         try:
@@ -47,9 +63,17 @@ class OllamaClient:
                 {"role": "user", "content": user},
             ],
             "stream": False,
+            "keep_alive": self.keep_alive,
+            "options": {
+                "num_ctx": self.num_ctx,
+                "temperature": self.temperature,
+            },
         }
         if json_mode:
             payload["format"] = "json"
+        if self.think is not None:
+            # Ignored by models without a thinking mode rather than rejected.
+            payload["think"] = self.think
         r = requests.post(f"{self.base_url}/api/chat", json=payload, timeout=240)
         r.raise_for_status()
         return r.json()["message"]["content"]
@@ -108,7 +132,10 @@ def get_client(cfg):
     if provider in ("auto", "ollama"):
         ollama = OllamaClient(
             cfg.get("ollama_url", "http://localhost:11434"),
-            cfg.get("ollama_model_scoring", "qwen3:8b"),
+            cfg.get("ollama_model_scoring", "gemma4:12b"),
+            num_ctx=cfg.get("ollama_num_ctx", 8192),
+            temperature=cfg.get("ollama_temperature", 0.2),
+            think=cfg.get("ollama_think"),
         )
         if ollama.available():
             return ollama, "ollama"

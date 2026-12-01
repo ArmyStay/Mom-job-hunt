@@ -376,6 +376,9 @@ def main():
         tailor_client = OllamaClient(
             cfg.get("ollama_url", "http://localhost:11434"),
             cfg["ollama_model_tailoring"],
+            num_ctx=cfg.get("ollama_num_ctx", 8192),
+            temperature=cfg.get("ollama_temperature", 0.3),
+            think=cfg.get("ollama_think"),
         )
     else:
         tailor_client = score_client

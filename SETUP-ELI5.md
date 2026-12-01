@@ -380,14 +380,37 @@ If her mail lands in spam, she should mark it "not spam" once.
 ## Step 15 — Don't want to send her resume to Google? Fully offline
 
 1. Install Ollama: https://ollama.com/download
-2. In a terminal: `ollama pull qwen3:8b` (about 5 GB)
+2. In a terminal: `ollama pull gemma4:12b` (about 8 GB download)
 3. In `config.json`: `"llm_provider": "ollama"`
 
 Now nothing leaves the laptop. It's slower per job (10–20s instead of 2s) and
 the writing is a bit blunter, but it's private and free forever.
 
-Your RTX 5070 handles an 8B model comfortably. Don't reach for a 14B — with
-16 GB of system RAM it starts swapping to disk and gets painfully slow.
+**Why the 12B and not something bigger.** Your card has 12 GB of VRAM. A
+12B model at ~8 GB fits fully on the card with room left for the conversation
+memory. The tempting 26B/27B models are 16–20 GB — they *almost* fit, so Ollama
+quietly splits them between the graphics card and regular RAM, and you get
+single-digit tokens per second. That looks like "Ollama is broken" but it's
+just the wrong model for the card.
+
+After your first run, check:
+
+```bash
+ollama ps
+```
+
+It should say `100% GPU`. If it doesn't, tell me — it means the model spilled
+over and we should step down a size.
+
+Model sizes to know:
+
+| Model | Download | Good for your card? |
+|---|---|---|
+| `gemma4:12b` | ~8 GB | **Yes — use this** |
+| `gemma4:12b-it-qat` | 7.2 GB | Yes, a touch smaller |
+| `qwen3.5:9b` | ~7 GB | Yes, a bit faster |
+| `qwen3:14b` | ~9 GB | Works, but cramped |
+| `gemma4:26b`, `qwen3.5:27b` | 16–20 GB | No — will run very slowly |
 
 ---
 

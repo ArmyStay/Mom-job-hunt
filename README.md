@@ -134,9 +134,38 @@ checklist.md        the exact steps, including marking it applied
    (or env `GEMINI_API_KEY`). Default model `gemini-2.5-flash` — the free
    tier (~1,500 req/day) is far more than the ~35 calls/day this agent makes.
 2. **Ollama** — local, private, offline-capable. Install from
-   https://ollama.com/download, then `ollama pull qwen3:8b` (needs Ollama
-   v0.20.2+ for gemma4). On the Acer Predator (RTX 5070, 16 GB RAM) you can
-   use `gemma3:12b`/`qwen3:14b` for tailoring via `ollama_model_tailoring`.
+   https://ollama.com/download, then pull one model:
+
+   ```
+   ollama pull gemma4:12b      # 7.7-8.0GB, 256K context — the pick
+   ```
+
+   **Why this one, for a 12GB card (RTX 5070) and 16GB of system RAM:**
+
+   | Model | Download | Fits 12GB? | Notes |
+   |---|---|---|---|
+   | **gemma4:12b** | **7.7–8.0GB** | **Yes, comfortably** | Current generation, 256K context, strong instruction following |
+   | gemma4:12b-it-qat | 7.2GB | Yes | Quantisation-aware version, slightly smaller |
+   | qwen3.5:9b | 6.6–7.6GB | Yes | Faster; 256K context; hybrid thinking |
+   | qwen3:14b | ~9GB | Yes, tight | Previous generation; leaves little room for context |
+   | gemma4:26b | 16–19GB | **No** | Spills to CPU → single-digit tok/s |
+   | qwen3.5:27b | 17–20GB | **No** | Same trap |
+
+   The 12B is the sweet spot: newer than qwen3:14b, smaller, and with far more
+   headroom for the KV cache. Anything at 16GB+ *almost* fits and Ollama will
+   silently split it across GPU and CPU — which is slower than a smaller model
+   that fits entirely.
+
+   After installing, run `ollama ps` after a run: it should say `100% GPU`.
+   If it says anything else, pick a smaller model or lower `ollama_num_ctx`.
+
+   **Tuning knobs** in `config.json`:
+   - `ollama_num_ctx` (8192) — Ollama's default context is small; resume + JD +
+     output exceeds it and gets truncated silently
+   - `ollama_think` (false) — Qwen3/Gemma4 can "think" before answering, which
+     for "score this job 1-100" just adds seconds. Set `true` if you want it
+   - `ollama_temperature` (0.2) — repeatable scores, not creative ones
+
 3. **Keyword scoring** — always works, no LLM needed.
 
 **Rate-limit safety:** calls are throttled (`llm_delay_seconds`) and capped
