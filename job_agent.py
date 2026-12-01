@@ -37,12 +37,18 @@ import notify
 import pages
 import tracker
 from llm import OllamaClient, get_client, keyword_score, sanitize_resume, score_job, tailor_job
-from sources import ats, jooble, remote
+from sources import apify_jobs, ats, google_jobs, jooble, remote
 
 # Direct employer feeds win over aggregators when the same job appears twice.
 SOURCE_PRIORITY = {
     "greenhouse": 0, "lever": 0, "ashby": 0, "smartrecruiters": 0, "workable": 0,
     "adzuna": 1, "jooble": 1,
+    # Google Jobs aggregates Naukri/LinkedIn/Indeed and reaches the portal-only
+    # IT-services firms, which is strictly more valuable than Jooble.
+    "google_jobs": 1,
+    # Employer ATS links resolve better than aggregator ones; Apify's Indeed
+    # actor already returns the employer's own apply URL.
+    "apify_linkedin": 1, "apify_indeed": 1,
     "remotive": 2, "jobicy": 2, "arbeitnow": 2, "remoteok": 2,
 }
 
@@ -352,6 +358,8 @@ def main():
         # Adzuna is deliberately absent: it needs a credit card to go past a
         # 25-call trial. Add it back here if that ever changes.
         ("jooble", jooble.fetch),
+        ("apify", apify_jobs.fetch),
+        ("google_jobs", google_jobs.fetch),
         ("ats", ats.fetch),
         ("remote", remote.fetch_all),
     ]:

@@ -1,0 +1,58 @@
+company,ats,slug,hq,domain,note
+Freshworks,greenhouse,freshworks,Chennai,SaaS/CRM,verified
+Chargebee,greenhouse,chargebee,Chennai,SaaS/billing,verified
+Uniphore,greenhouse,uniphore,Chennai,conversational AI,verified
+Mad Street Den,greenhouse,madstreetden,Chennai,AI/computer vision,verified
+Tiger Analytics,greenhouse,tigeranalytics,Chennai,analytics consulting,verified
+LatentView Analytics,greenhouse,latentview,Chennai,analytics consulting,verified
+Yubi (CredAvenue),greenhouse,yubi,Chennai,debt marketplace,verified
+CredAvenue,greenhouse,credavenue,Chennai,fintech/debt,verified
+Facilio,ashby,facilio,Chennai,property ops SaaS,verified
+Paperflite,ashby,paperflite,Chennai,sales enablement SaaS,verified
+Agnikul Cosmos,ashby,agnikul,Chennai,space tech,verified
+Waycool,ashby,waycool,Chennai,agritech/supply chain,verified
+Crayon Data,lever,crayondata,Chennai,AI/analytics,verified
+Intellect Design Arena,lever,intellectdesign,Chennai,banking software,verified
+Razorpay,greenhouse,razorpay,Bangalore,fintech,verified
+BrowserStack,greenhouse,browserstack,Mumbai,devtools,verified
+Postman,greenhouse,postman,Bangalore,devtools,verified
+Perfios,greenhouse,perfios,Bangalore,fintech/data,verified
+Setu,greenhouse,setu,Bangalore,fintech infra,verified
+Juspay,greenhouse,juspay,Bangalore,fintech,verified
+Niyo,greenhouse,niyo,Bangalore,neobank,verified
+Cashfree,greenhouse,cashfree,Bangalore,fintech/payments,verified
+Open Financial,greenhouse,open-financial,Bangalore,neobank/B2B,verified
+Darwinbox,greenhouse,darwinbox,Hyderabad,HR tech,verified
+Whatfix,greenhouse,whatfix,Bangalore,SaaS/DAP,verified
+Sprinklr,greenhouse,sprinklr,Gurgaon,marketing tech,verified
+Druva,greenhouse,druva,Pune,cloud/data,verified
+Exotel,greenhouse,exotel,Bangalore,communication SaaS,verified
+Clevertap,greenhouse,clevertap,Mumbai,analytics SaaS,verified
+MoEngage,greenhouse,moengage,Bangalore,marketing tech,verified
+WebEngage,greenhouse,webengage,Mumbai,marketing tech,verified
+Netcore Cloud,greenhouse,netcorecloud,Mumbai,marketing tech,verified
+Innovaccer,greenhouse,innovaccer,Noida,health tech,verified
+Fractal Analytics,greenhouse,fractal,Mumbai,analytics/AI,verified
+InMobi,greenhouse,inmobi,Bangalore,adtech,verified
+Navi Technologies,greenhouse,navi,Bangalore,fintech/insurance,verified
+Tata Digital,greenhouse,tatadigital,Mumbai,super-app,verified
+Quantiphi,greenhouse,quantiphi,Mumbai,AI/analytics consulting,verified
+Capillary Technologies,greenhouse,capillary,Bangalore,loyalty/SaaS,verified
+CloudSEK,greenhouse,cloudsek,Bangalore,cybersecurity/AI,verified
+Sarvam AI,ashby,sarvam,Bangalore,AI/LLM,verified
+Krutrim,ashby,krutrim,Bangalore,AI,verified
+Slice,ashby,sliceit,Bangalore,fintech/BNPL,verified
+Jar,ashby,jar-app,Bangalore,savings/fintech,verified
+Fi Money,ashby,epifi,Bangalore,neobank,verified
+Smallcase,ashby,smallcase,Bangalore,investment/fintech,verified
+Zeta Suite,ashby,zeta,Bangalore,HR/benefits SaaS,verified
+Sprinto,ashby,sprinto,Bangalore,compliance SaaS,verified
+Ather Energy,ashby,atherenergy,Bangalore,EV/clean energy,verified
+Digit Insurance,ashby,digit,Bangalore,insurtech,verified
+Acko,ashby,acko,Bangalore,insurtech,verified
+ShareChat,ashby,sharechat,Bangalore,social media,verified
+Zomato,ashby,zomato,Gurgaon,food delivery,verified
+Blinkit,ashby,blinkit,Gurgaon,quick commerce,verified
+Physics Wallah,lever,physicswallah,Noida,edtech,verified
+Udaan,lever,udaan,Bangalore,B2B commerce,verified
+Innoviti,lever,innoviti,Bangalore,fintech/payments,verified

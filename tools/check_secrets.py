@@ -23,6 +23,8 @@ ROOT = Path(__file__).resolve().parent.parent
 PATTERNS = [
     ("Google/Gemini API key", re.compile(r"AIza[0-9A-Za-z_\-]{35}")),
     ("Jooble key in a URL", re.compile(r"jooble\.org/api/[A-Za-z0-9\-_]{16,}")),
+    ("SerpApi key", re.compile(r"(?:serpapi[_-]?key\"?\s*[:=]\s*\"|api_key=)[0-9a-f]{64}")),
+    ("Apify token", re.compile(r"apify_api_[A-Za-z0-9]{20,}")),
     ("OpenAI key", re.compile(r"sk-[A-Za-z0-9]{32,}")),
     ("Anthropic key", re.compile(r"sk-ant-[A-Za-z0-9\-_]{20,}")),
     ("GitHub token", re.compile(r"gh[pousr]_[A-Za-z0-9]{36,}")),
@@ -32,7 +34,7 @@ PATTERNS = [
 ]
 
 SECRET_FIELDS = (
-    "gemini_api_key", "jooble_api_key", "adzuna_app_id", "adzuna_app_key",
+    "gemini_api_key", "jooble_api_key", "serpapi_key", "apify_token", "adzuna_app_id", "adzuna_app_key",
     "smtp_password", "email_password", "api_key", "token", "password",
 )
 

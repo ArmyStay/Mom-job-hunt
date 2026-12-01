@@ -14,6 +14,201 @@ fetch (Adzuna, Jooble, ATS feeds, remote boards)
   -> tracker (job_hunt.db) + GitHub Pages (docs/) + weekly email
 ```
 
+
+
+
+## Naukri + LinkedIn + Indeed via Apify
+
+**This is the route to the IT-services giants.** Naukri is where every TCS,
+Infosys, Wipro, HCLTech, LTIMindtree and Cognizant Chennai PM role is posted.
+The ATS boards never carry them (see `data/portal_only.csv`), so without this
+source those companies are invisible to the pipeline.
+
+Apify runs the scraping on their infrastructure. **Her LinkedIn and Naukri
+accounts are never touched**, which is why this is safe where scraping those
+sites directly is not.
+
+### Actors and real free-plan prices
+
+Each actor's headline ("$0.4/1K jobs") is the **free-plan store price**. The
+"from $0.28" in the Pricing box is the volume-discounted Gold tier — **not what
+you pay**. Costs below use the free-plan numbers.
+
+| Actor | Free-plan price | 50 results |
+|---|---|---|
+| `valig/naukri-jobs-scraper` | **$0.4 / 1K** | $0.020 |
+| `valig/linkedin-jobs-scraper` | **$0.4 / 1K** | $0.020 |
+| `valig/indeed-jobs-scraper` | **$0.1 / 1K** | $0.005 |
+
+Plus an actor-start fee (~$0.02) per run. Three runs per pipeline run ≈ **$0.16
+a day → ~31 runs a month** inside the $5 free credit.
+
+### Why these three and not others
+
+- **`cheap_scraper/linkedin-job-scraper`** ($0.70/1k) has excellent `jobTitleInclude`
+  filtering that is *not billed*, but it costs 75% more per result. Our own
+  `is_relevant()` filters locally for free, so the extra price buys nothing.
+  It is also LinkedIn-only despite the "works with n8n/Make/Zapier/Sheets"
+  wording — those are output destinations, not job sources.
+- **`curious_coder/linkedin-jobs-scraper`** ($1.00/1k) and
+  **`misceres/indeed-scraper`** ($3.00/1k) were the first choice and are 2.5×
+  and 30× more expensive for the same data.
+- **`muhammetakkurtt/naukri-job-scraper`** is $0.80/1k — double, for filters
+  this pipeline does not need.
+- **`valig/glassdoor-jobs-scraper`** overlaps Indeed's data at 4× the price.
+
+### Setup
+
+**1. Get the token** — https://console.apify.com/settings/integrations
+→ *Personal API tokens*. It looks like `apify_api_...`.
+
+**2. Put it in `config.local.json`** (never `config.json` — that file is public):
+
+```json
+{ "apify_token": "apify_api_..." }
+```
+
+**3. Verify without spending anything:**
+
+```powershell
+py tools/test_apify.py
+```
+
+It confirms the token, shows your plan and remaining credit, and charges nothing.
+
+**4. One real run to prove the Naukri parser (costs ~$0.02):**
+
+```powershell
+py tools/test_apify.py --run
+```
+
+This runs a single 5-result Naukri search and prints every parsed field plus
+whether each job survives the Chennai filter. If those fields look right, the
+whole source is working.
+
+**5. Check the budget any time:**
+
+```powershell
+py sources/apify_jobs.py
+```
+
+### Budget safety
+
+Dollar spend is read back from each run's `usageTotalUsd`, not estimated. A
+pre-check skips any run whose projected cost exceeds the remaining budget, so it
+cannot hit a hard 402 mid-month. `apify_queries` rotate so all eight searches
+get covered rather than the first three running every day.
+
+### Two things worth knowing
+
+**Indeed returns the employer's own apply link.** Its `jobUrl` field resolves to
+the company's portal (e.g. `jobs.citi.com`) rather than an Indeed interstitial,
+and the parser prefers it — the employer form is the only kind that can ever be
+auto-submitted.
+
+**Naukri's output is nested** (`company{}`, `locations[]`, `description{}`,
+`salary{}`, epoch-millisecond dates). The parser flattens all of it; that work
+is already done and tested.
+
+## Google Jobs via SerpApi — the route to TCS/Infosys/Naukri
+
+SerpApi's Google Jobs engine indexes what Google Jobs indexes: Naukri, LinkedIn,
+Indeed, Foundit, and the companies' own career portals. That makes it the only
+free-ish route to the portal-only firms in `data/portal_only.csv` (TCS, Infosys,
+Wipro, HCLTech, LTIMindtree, Cognizant…) without writing a scraper per portal.
+
+**Free plan: 100 searches/month, 20/hour, no credit card.** Same no-card rule
+that ruled out Adzuna — this one passes it.
+
+### The quota is the whole design
+
+100/month is about 3/day. A naive one-search-per-query-per-day run needs ~360
+and dies in ten days, so:
+
+| Knob | Default | What it does |
+|---|---|---|
+| `serpapi_searches_per_run` | 3 | Hard cap per run |
+| `serpapi_monthly_budget` | 100 | Stops dead at the limit; raise it if you upgrade |
+| `serpapi_hourly_cap` | 20 | Respects the 20/hour throughput limit |
+| `serpapi_cache_hours` | 12 | Re-running twice an afternoon costs nothing |
+
+Spend is tracked in `serpapi_usage.json` (gitignored). **Queries rotate by
+least-recently-searched**, so all 12 get covered over ~4 days rather than the
+first three being hammered every run.
+
+Check your budget any time:
+
+```powershell
+py sources/google_jobs.py
+```
+
+```
+SerpApi budget for 2026-12: 6 of 100 searches used (94 left)
+Days of budget remaining at that rate: 31
+
+Next run will search:
+  - Project Manager Chennai LTIMindtree
+  - Program Manager Chennai HCL
+  - Delivery Manager Chennai Cognizant
+```
+
+### Setup
+
+1. https://serpapi.com → sign up (email or Google, **no card**)
+2. Dashboard → API Key → copy it
+3. Put it in `config.local.json`:
+
+```json
+{ "serpapi_key": "..." }
+```
+
+The direct-apply link is preferred over the aggregator redirect, so a TCS role
+gives you `ibegin.tcs.com/job/...` rather than a Naukri interstitial.
+
+## Indian companies: what is reachable and what is not
+
+The Indian IT-services giants are **not on Greenhouse, Lever, Ashby or
+Workable**. This was established by probing 93 tokens across TCS, Infosys,
+Wipro, HCLTech, LTIMindtree, Tech Mahindra, Mphasis, Persistent, Coforge,
+Zensar, Hexaware and the rest:
+
+| Company | Where they actually hire |
+|---|---|
+| TCS | `ibegin.tcs.com` — custom portal (their Greenhouse board is **UK-only**) |
+| Infosys | `career.infosys.com` — custom portal |
+| Wipro | `careers.wipro.com` — custom portal |
+| HCLTech | Workday — needs browser automation |
+| LTIMindtree | SuccessFactors / custom |
+| Cognizant, Accenture, Capgemini, Genpact | custom portals |
+| Zoho | `careers.zohocorp.com` — custom portal |
+
+None of these expose a free public job API, so **no amount of ATS-board work
+will ever surface them**. They are recorded in `data/portal_only.csv` so the
+gap is tracked rather than quietly forgotten. They can only be reached through
+Jooble keyword search or a browser bot.
+
+### What *is* reachable
+
+`data/indian_boards.csv` holds 57 Indian companies that do publish a public
+board. 14 of them are **headquartered in Chennai**:
+
+```
+Freshworks  Chargebee  Uniphore  Mad Street Den  Tiger Analytics
+LatentView Analytics  Yubi  CredAvenue  Facilio  Paperflite
+Agnikul Cosmos  Waycool  Crayon Data  Intellect Design Arena
+```
+
+Load them:
+
+```bash
+python tools/add_indian_boards.py --chennai            # preview
+python tools/add_indian_boards.py --chennai --write    # add to config.json
+python tools/add_indian_boards.py --write              # all 57
+```
+
+Each board is reachability-checked before it is written. Slugs come from
+`career-ops-india`'s curated 150-company list.
+
 ## Secrets
 
 Never put API keys in `config.json` — it is tracked in a public repo and

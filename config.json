@@ -21,6 +21,10 @@
     "Delivery Head Chennai",
     "VP Program Manager Chennai",
     "Project Manager Banking Chennai",
+    "TCS Program Manager Chennai",
+    "Infosys Delivery Manager Chennai",
+    "LTIMindtree Project Manager Chennai",
+    "HCL Program Manager Chennai",
     "Program Manager Remote India",
     "Delivery Manager Remote India"
   ],
@@ -168,6 +172,62 @@
     {
       "type": "smartrecruiters",
       "slug": "Freshworks"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "freshworks"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "chargebee"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "uniphore"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "madstreetden"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "tigeranalytics"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "latentview"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "yubi"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "credavenue"
+    },
+    {
+      "type": "ashby",
+      "slug": "facilio"
+    },
+    {
+      "type": "ashby",
+      "slug": "paperflite"
+    },
+    {
+      "type": "ashby",
+      "slug": "agnikul"
+    },
+    {
+      "type": "ashby",
+      "slug": "waycool"
+    },
+    {
+      "type": "lever",
+      "slug": "crayondata"
+    },
+    {
+      "type": "lever",
+      "slug": "intellectdesign"
     }
   ],
   "email_digest": {
@@ -197,7 +257,109 @@
     "qa_overrides": {}
   },
   "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more.",
-  "jooble_max_calls_per_run": 2,
+  "jooble_max_calls_per_run": 4,
   "source_limits_note": "Jooble free tier is 100 requests/day. One call per query would use all 100 in ~12 runs, so queries are batched (jooble_max_calls_per_run).",
-  "_secrets_note": "Do NOT put API keys in this file - it is committed to a public repo. Put them in config.local.json (gitignored) instead. Run `python settings.py` to check."
+  "_secrets_note": "Do NOT put API keys in this file - it is committed to a public repo. Put them in config.local.json (gitignored) instead. Run `python settings.py` to check.",
+  "serpapi_key": "",
+  "serpapi_gl": "in",
+  "serpapi_monthly_budget": 100,
+  "serpapi_hourly_cap": 20,
+  "serpapi_searches_per_run": 3,
+  "serpapi_cache_hours": 12,
+  "serpapi_queries": [
+    "Program Manager Chennai TCS",
+    "Delivery Manager Chennai Infosys",
+    "Project Manager Chennai LTIMindtree",
+    "Program Manager Chennai HCL",
+    "Delivery Manager Chennai Cognizant",
+    "Program Manager Chennai Wipro",
+    "Program Manager Chennai",
+    "Delivery Manager Chennai",
+    "Program Manager remote India",
+    "Delivery Manager TCS remote",
+    "Program Manager Chennai banking",
+    "Senior Project Manager Chennai"
+  ],
+  "_serpapi_note": "Free plan = 100 searches/month, 20/hour, no card. 3 per run keeps 30 daily runs inside budget. Raise serpapi_monthly_budget if you upgrade.",
+  "apify_token": "",
+  "apify_monthly_budget_usd": 5.0,
+  "apify_result_limit": 50,
+  "apify_max_runs_per_pipeline_run": 3,
+  "apify_run_timeout": 300,
+  "apify_linkedin_company_details": false,
+  "apify_queries": [
+    {
+      "actor": "naukri",
+      "keywords": "Program Manager",
+      "location": "Chennai",
+      "jobAge": "7",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "actor": "linkedin",
+      "keywords": "Program Manager",
+      "location": "Chennai, Tamil Nadu, India",
+      "datePosted": "r604800"
+    },
+    {
+      "actor": "indeed",
+      "keywords": "Program Manager",
+      "location": "Chennai",
+      "country": "in",
+      "datePosted": "7"
+    },
+    {
+      "actor": "naukri",
+      "keywords": "Delivery Manager",
+      "location": "Chennai",
+      "jobAge": "7",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ]
+    },
+    {
+      "actor": "linkedin",
+      "keywords": "Delivery Manager",
+      "location": "Chennai, Tamil Nadu, India",
+      "datePosted": "r604800"
+    },
+    {
+      "actor": "indeed",
+      "keywords": "Delivery Manager",
+      "location": "Chennai",
+      "country": "in",
+      "datePosted": "7"
+    },
+    {
+      "actor": "naukri",
+      "keywords": "Project Manager",
+      "location": "Remote",
+      "jobAge": "7",
+      "wfhType": [
+        "2",
+        "3"
+      ]
+    },
+    {
+      "actor": "linkedin",
+      "keywords": "Project Manager",
+      "location": "Remote, India",
+      "datePosted": "r604800"
+    }
+  ],
+  "_apify_note": "Actors: valig/{naukri,linkedin,indeed}-jobs-scraper. Free-plan store prices 0.04c / 0.01c / 0.04c per result. 3 runs per pipeline run; queries rotate. Token goes in config.local.json.",
+  "apify_title_include": [
+    "Program Manager",
+    "Delivery Manager",
+    "Project Manager",
+    "Programme Manager",
+    "Delivery Head",
+    "PMO"
+  ]
 }

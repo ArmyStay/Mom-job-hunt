@@ -24,6 +24,7 @@ Every module should call `load()` instead of reading config.json directly.
 """
 import json
 import os
+import subprocess
 
 from pathlib import Path
 
@@ -32,6 +33,8 @@ ROOT = Path(__file__).resolve().parent
 SECRET_KEYS = (
     "gemini_api_key",
     "jooble_api_key",
+    "serpapi_key",
+    "apify_token",
     "adzuna_app_id",
     "adzuna_app_key",
     "smtp_password",
@@ -42,6 +45,8 @@ ENV_ALIASES = (
     ("JOOBLE_API_KEY", "jooble_api_key"),
     ("GEMINI_API_KEY", "gemini_api_key"),
     ("GOOGLE_API_KEY", "gemini_api_key"),
+    ("SERPAPI_KEY", "serpapi_key"),
+    ("APIFY_TOKEN", "apify_token"),
 )
 
 
@@ -104,5 +109,16 @@ if __name__ == "__main__":
         print(f"  {key:20} {shown:26} {where}")
     if not (ROOT / "config.local.json").exists():
         print("\nconfig.local.json does not exist yet — that is safe, just unconfigured.")
-    ignored = os.popen(f'git -C "{ROOT}" check-ignore config.local.json 2>/dev/null').read().strip()
-    print(f"\nconfig.local.json gitignored: {'yes' if ignored else 'NO — add it to .gitignore'}")
+    # Use subprocess, not os.popen with 2>/dev/null — that redirect only works
+    # in a POSIX shell, so on Windows it printed "The system cannot find the
+    # path specified" and then wrongly warned the file was not ignored.
+    try:
+        res = subprocess.run(
+            ["git", "-C", str(ROOT), "check-ignore", "config.local.json"],
+            capture_output=True, text=True,
+        )
+        ignored = res.returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ignored = False
+    print(f"\nconfig.local.json gitignored: "
+          f"{'yes' if ignored else 'NO — add it to .gitignore'}")
