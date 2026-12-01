@@ -14,22 +14,74 @@ fetch (Adzuna, Jooble, ATS feeds, remote boards)
   -> tracker (job_hunt.db) + GitHub Pages (docs/) + weekly email
 ```
 
-## Why not full auto-apply?
+## Applying: what is automated, and what stays human
 
-Fully automated applying was considered and deliberately rejected:
+The old README said "full auto-apply was rejected". That was half right. The
+half it got wrong is the half that matters: **employer ATS forms are not
+LinkedIn.** Nobody gets banned for submitting a Greenhouse application.
 
-- **LinkedIn / Indeed / Naukri ban it** in their terms. Scrapers and bots
-  risk getting her real account restricted — not worth it.
-- **CAPTCHAs and bot detection** block most automated form submissions anyway.
-- **VP-level roles need a tailored application.** A generic blast gets
-  filtered; a specific cover note + tailored resume gets read.
-- **Expected salary, notice period, and "why this company"** are personal
-  answers no tool should guess.
+| Channel | Behaviour | Why |
+|---|---|---|
+| **Greenhouse, Lever, Ashby, Workable, SmartRecruiters** | `autofill.py --submit` submits for you (score >= 80, capped) | Public forms, stable DOM, no bot detection, no account at risk |
+| **Workday** (Citi, JPMorgan, most banks) | manual | Account creation + email OTP *per company* — not worth automating |
+| **LinkedIn / Naukri / Indeed** | manual, packet pre-filled | ToS forbid automation; a flagged account is a real loss for her |
+| **Everything else** | `autofill.py --dry-run` fills the form, she clicks Submit | Unknown DOM — a human eye is cheaper than a broken submit |
 
-What *is* automated (about 95% of the work): discovery, filtering, ranking,
-tailored cover letter, tailored resume, interview prep, pre-filled form
-answers, recruiter outreach draft, follow-up draft, tracker. Her part: open
-the packet, paste answers, click Submit — roughly 30 seconds per job.
+What that means in practice: ~40-60% of her funnel can be submitted without
+her touching it, the rest arrives pre-filled and takes ~30 seconds.
+
+Why it is not *unattended* by default: expected salary, notice period, and
+"why this company" are personal answers, and a wrong auto-answer on a VP role
+does more damage than a day's delay. So the default is `--dry-run`, and
+`--submit` is opt-in per run behind a config flag.
+
+### Applying: the commands
+
+```bash
+python autofill.py --list                        # packets ready to apply
+python autofill.py --id 3 --dry-run              # fill one, screenshot, leave open
+python autofill.py --submit --max 3 --min-score 80   # submit up to 3
+python resume_pdf.py packets/<dir>               # rebuild just the resume PDF
+```
+
+Every attempt writes a full-page screenshot and a JSON record to
+`audit/<date>/`. Read those before you trust `--submit`.
+
+**Guardrails that are actually enforced in code:**
+
+- `auto_apply.enabled` must be `true` in `config.json` or `--submit` refuses to run
+- `auto_apply.kill_switch: true` stops all submission instantly
+- `--submit` refuses any job whose form still has empty required fields
+  (it reports the labels instead of submitting a broken application)
+- `submit_daily_cap` and `max_per_run` bound the blast radius
+- jobs already marked `applied` are never queued again (dedupe is on
+  title+company+city, so a role seen on both Adzuna and Greenhouse is one job)
+- a persistent Chrome profile (`--disable-blink-features=AutomationControlled`,
+  real cookies) so runs do not look like a fresh bot every morning
+
+**Rollout, in order — do not skip step 2:**
+
+1. `python job_agent.py` — confirm `packets/*/tailored_resume.txt` has content
+   and `packets/*/resume.pdf` exists
+2. `python autofill.py --dry-run --max 10` — read all 10 screenshots. Fix
+   labels/selects that missed before going further
+3. Only when fills look clean: set `auto_apply.enabled: true`, then
+   `--submit --max 3` daily for a week
+4. Raise `max_per_run` and `submit_daily_cap` after a clean week
+
+### What each packet contains
+
+```
+job.json            score, fit reasons, gaps, url
+cover_letter.txt    tailored, specific to the JD
+tailored_resume.txt full resume re-emphasised for this role
+resume.pdf          the ATS-uploadable version (dates normalised to 2024)
+interview_prep.txt  likely questions + STAR talking points from her history
+outreach_note.txt   short LinkedIn message to a recruiter
+followup_email.txt  ready to send if no reply in 7 days
+answers.json        pre-filled form answers (paste-ready block)
+checklist.md        the exact steps, including marking it applied
+```
 
 ## LLM providers: Gemini (free) + Ollama (local)
 
@@ -88,7 +140,8 @@ salary entry are painful on a phone, and the packets live there.
 
 1. **Python 3.10+** — `python --version`
 2. **LLM:** Gemini key (above) *or* Ollama + `ollama pull qwen3:8b`
-3. **Dependencies:** `pip install requests`
+3. **Dependencies:** `pip install -r requirements.txt` then
+   `playwright install chromium` (only needed for `autofill.py`)
 4. **Free API keys** (optional but recommended — Adzuna is the best India
    source):
    - Adzuna: https://developer.adzuna.com (instant App ID + App Key)
@@ -97,9 +150,14 @@ salary entry are painful on a phone, and the packets live there.
    `ADZUNA_APP_KEY`, `JOOBLE_API_KEY`).
 5. **Employer boards** — add Chennai employers under `"ats"` in `config.json`
    (see "Finding company slugs"). Verify with `python tools/check_ats.py`.
-6. **Fix the resume PDF dates:** CitiBank "Jun'20 – Present" → "Jun'20 – 2024"
-   (career break since 2024). `profile.md` is already corrected.
-7. **Test:** `python job_agent.py --dry-run`, then `python job_agent.py`
+6. **Resume dates:** `resume.txt` and `profile.md` already say Citi ends 2024.
+   The original `resume.pdf` still says "Jun'20 – Present" — generated PDFs
+   normalise this automatically (`career_end_year` in config), but if you send
+   the original file anywhere, fix it first.
+7. **Salary band:** set `auto_apply.expected_salary` once you have asked her.
+   Until then salary fields are left blank and reported as missing, rather than
+   guessed.
+8. **Test:** `python job_agent.py --dry-run`, then `python job_agent.py`
    and read `digests/<today>.md`.
 
 ## Daily run
@@ -176,7 +234,9 @@ llm.py            # Gemini/Ollama clients, scoring, tailoring, keyword fallback
 notify.py         # weekly email delivery
 pages.py          # digest -> static HTML for GitHub Pages
 tracker.py        # SQLite seen-db + application tracker
-autofill.py       # EXPERIMENTAL: pre-fill an ATS form (human clicks Submit)
+autofill.py       # ATS form filler/submitter (Playwright); --dry-run by default
+answers.py        # answer bank + label->field matching for ATS forms
+resume_pdf.py     # ATS-safe resume PDF, normalises stale "Present" dates
 config.json       # queries, filters, models, API keys, ATS boards, watchlist
 profile.md        # corrected profile (Citi ends 2024)
 resume.txt        # resume text the LLM scores against
@@ -184,6 +244,7 @@ resume.pdf        # original resume (contains personal info — keep repo privat
 sources/          # adzuna.py, jooble.py, ats.py, remote.py
 tools/check_ats.py# verify ATS slugs
 docs/             # GitHub Pages site (generated, committed by the agent)
+audit/            # screenshots + JSON log per apply attempt (gitignored)
 digests/          # daily markdown digests (gitignored)
 packets/          # per-job apply packets (gitignored)
 ```
@@ -196,6 +257,8 @@ packets/          # per-job apply packets (gitignored)
   a link back. Both credits are in the digest footer.
 - The agent never invents resume facts. Tailored output must be reviewed
   before sending — the LLM can still get things wrong.
+- `expected_salary` is deliberately never guessed. It is the one answer worth
+  getting from her directly; a wrong number anchors the whole negotiation.
 - MCP servers (adzuna-mcp, remotive-mcp-server, etc.) are useful for
   MCP-capable chat clients but are intentionally not used here: small local
   models are unreliable at tool-calling, so fetching is plain Python and

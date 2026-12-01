@@ -1,3 +1,5 @@
 requests>=2.31
-# Optional, only for autofill.py (experimental):
-# playwright>=1.40
+# Auto-apply layer (resume PDF + ATS form filling):
+reportlab>=4.0
+playwright>=1.40
+# After install: playwright install chromium

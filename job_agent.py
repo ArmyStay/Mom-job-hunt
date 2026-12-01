@@ -68,6 +68,12 @@ def load_config():
     return cfg
 
 
+# A remote role must be remote *in India*. Remotive/Jobicy/RemoteOK are global
+# boards, and the old code returned True for any "remote" before ever looking at
+# the country — so US/EMEA-remote roles flooded the digest.
+INDIA_HINTS = ("india", "chennai", "tamil nadu", "ist", "apac", "asia", "anywhere")
+
+
 def is_relevant(job, cfg):
     title = (job.title or "").lower()
     if any(re.search(p, title) for p in cfg.get("title_excludes", [])):
@@ -75,10 +81,18 @@ def is_relevant(job, cfg):
     if not any(re.search(p, title) for p in cfg.get("title_patterns", [])):
         return False
     loc = (job.location or "").lower()
-    if job.remote or "remote" in loc:
-        return True
+    # Exclusions are checked first so "Bengaluru (Remote)" is still rejected.
     if any(x in loc for x in cfg.get("excluded_cities", [])):
         return False
+    if job.remote or "remote" in loc or "wfh" in loc or "work from home" in loc:
+        # A location that says *only* "remote" carries no geography, so it is
+        # allowed (scoring decides). Anything with a country/region attached
+        # must be India-adjacent, or it is a US/EMEA role leaking through.
+        stripped = re.sub(r"\b(remote|fully|wfh|work from home|anywhere)\b", "",
+                          loc).strip(" ,;/-()")
+        if not stripped:
+            return True
+        return any(h in loc for h in INDIA_HINTS)
     if any(a in loc for a in cfg.get("allowed_locations", [])):
         return True
     if not loc.strip():
@@ -210,11 +224,19 @@ def write_packet(job, score_info, tailored, cfg, today):
         tailored.get("outreach_note", "") if tailored else ""
     )
     (pdir / "followup_email.txt").write_text(build_followup_email(job))
+    # ATS portals need a PDF, not the .txt above. Built from the tailored text
+    # when present, otherwise from resume.txt; stale "Present" dates are
+    # normalised to career_end_year inside resume_pdf.
+    try:
+        import resume_pdf
+        resume_pdf.from_packet(pdir, cfg)
+    except Exception as e:
+        log(f"[warn] resume PDF build failed for {job.title}: {e}")
     (pdir / "answers.json").write_text(json.dumps(build_answers(cfg), indent=2))
     (pdir / "checklist.md").write_text(
         f"# Apply checklist — {job.title} @ {job.company}\n\n"
         f"1. Open: {job.url}\n"
-        "2. Upload tailored resume (tailored_resume.txt — review before using).\n"
+        "2. Upload resume.pdf (generated per packet — review tailored_resume.txt first).\n"
         "3. Paste answers from answers.json (paste_ready block).\n"
         "4. Fill expected salary yourself — do not let any tool guess it.\n"
         "5. Click Submit.\n"
