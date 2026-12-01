@@ -106,6 +106,32 @@ el => {
 }
 """
 
+# Same signals as LABEL_JS but without the parent-text tail. Long free-text
+# boxes sit in containers full of unrelated copy ("Current location: Chennai",
+# a nav blurb, the JD itself), and that tail was enough to classify a cover
+# letter box as current_location or why_company.
+SHORT_LABEL_JS = r"""
+el => {
+  const txt = n => (n ? (n.innerText || n.textContent || '') : '');
+  const bits = [];
+  if (el.id) {
+    try {
+      const l = document.querySelector(`label[for="${CSS.escape(el.id)}"]`);
+      if (l) bits.push(txt(l));
+    } catch (e) {}
+  }
+  const anc = el.closest('label');
+  if (anc) bits.push(txt(anc));
+  const alb = el.getAttribute('aria-labelledby');
+  if (alb) alb.split(/\s+/).forEach(i => {
+    const t = document.getElementById(i); if (t) bits.push(txt(t));
+  });
+  ['aria-label','placeholder','name','id','data-testid','title']
+    .forEach(a => { const v = el.getAttribute(a); if (v) bits.push(v); });
+  return bits.join(' | ').toLowerCase().replace(/\s+/g, ' ').trim();
+}
+"""
+
 HONEYPOT = re.compile(r"honeypot|bot[\s_-]*field|leave[\s_-]*blank|do[\s_-]*not[\s_-]*fill", re.I)
 
 
@@ -116,6 +142,13 @@ def _shout(msg):
 def _label_of(el):
     try:
         return el.evaluate(LABEL_JS) or ""
+    except Exception:
+        return ""
+
+
+def _short_label(el):
+    try:
+        return el.evaluate(SHORT_LABEL_JS) or ""
     except Exception:
         return ""
 
@@ -355,22 +388,57 @@ def fill_form(scope, answers, resume_pdf=None, cover_letter=None):
         except Exception:
             continue
 
-    # Cover letter into the first free-text "additional information"-style box.
-    if cover_letter:
-        for ta in scope.query_selector_all("textarea"):
-            try:
-                lab = _label_of(ta)
-                if answer_bank.key_for(lab, answers):
-                    continue
-                if any(k in lab for k in ("cover", "additional", "message", "comment",
-                                          "note", "anything else", "why")):
-                    if not (ta.input_value() or "").strip():
-                        ta.fill(cover_letter[:4000])
-                        filled += 1
-                        labels_done.append("TEXTAREA:cover letter")
-                    break
-            except Exception:
+    # Free-text boxes: cover letter + job-specific answers.
+    #
+    # The old version skipped any textarea whose label resolved to a known key,
+    # then broke out of the loop on the first keyword match even when it filled
+    # nothing — so on a two-textarea form the letter landed nowhere. It also
+    # classified boxes using 160 chars of surrounding page text, which was
+    # enough to route a "Cover Letter" box to why_company or current_location.
+    # Now: cover-letter labels win outright, labels are scoped to the field
+    # itself, and every empty matching box is filled (no break).
+    for ta in scope.query_selector_all("textarea"):
+        try:
+            if not _is_fillable(ta)[0]:
                 continue
+            if (ta.input_value() or "").strip():
+                continue  # never overwrite something already there
+
+            lab = _short_label(ta)
+            is_cover_box = bool(re.search(r"cover[\s_-]*letter|covering[\s_-]*letter", lab))
+
+            # A dedicated cover-letter box always gets the letter — checked
+            # first so container text mentioning "why" cannot steal it.
+            if is_cover_box and cover_letter:
+                ta.fill(cover_letter[:6000])
+                filled += 1
+                labels_done.append("TEXTAREA:cover letter (dedicated)")
+                continue
+
+            # Job-specific free-text answers (why_company / why_role / about_you).
+            key = answer_bank.key_for(lab, answers)
+            if key and str(answers.get(key) or "").strip():
+                ta.fill(str(answers[key])[:6000])
+                filled += 1
+                labels_done.append(f"TEXTAREA:{key}")
+                continue
+
+            # Known free-text question with no answer yet -> leave it for the
+            # human rather than pasting the cover letter into it.
+            if key in answer_bank.FREE_TEXT:
+                labels_done.append(f"TEXTAREA:{key} (no answer, left blank)")
+                continue
+
+            # Generic catch-all box: put the cover letter there.
+            if cover_letter and not key and not is_cover_box and any(
+                k in lab for k in ("cover", "additional", "message", "comment",
+                                   "note", "anything else", "tell us", "about")
+            ):
+                ta.fill(cover_letter[:6000])
+                filled += 1
+                labels_done.append("TEXTAREA:cover letter (generic box)")
+        except Exception:
+            continue
 
     # Required-field validation — the bit that prevents bad submits.
     for el in scope.query_selector_all("[required], [aria-required='true']"):
@@ -414,17 +482,55 @@ def open_session(p, headless=None):
     return ctx, page
 
 
-def looks_submitted(page, url_before, success_phrases=()):
-    if page.url != url_before and not re.search(r"/apply|/application", page.url):
-        return True
-    try:
-        body = (page.inner_text("body") or "").lower()
-    except Exception:
+# A redirect away from /apply is NOT proof of success — ATS forms routinely
+# redirect back to the same posting with validation errors shown. Require the
+# confirmation wording, and treat known error wording as an immediate no.
+ERROR_PHRASES = (
+    "please fix", "please correct", "is required", "required field",
+    "there was a problem", "something went wrong", "invalid", "error:",
+    "could not submit", "try again",
+)
+
+SUCCESS_PHRASES = (
+    "thank you for applying", "thanks for applying", "application received",
+    "application submitted", "we've received your application",
+    "we have received your application", "successfully applied",
+    "your application has been", "application complete",
+)
+
+
+def looks_submitted(page, url_before=None, success_phrases=(), scope=None):
+    """True only when the page shows confirmation wording.
+
+    On success ATS pages the error phrases above do not appear, so the error
+    check is a cheap way to avoid a false positive from a page that happens to
+    contain both generic copy and an error.
+    """
+    if scope is None:
+        targets = [page]
+    else:
+        targets = [scope]
+
+    body = ""
+    for t in targets:
+        try:
+            body += " " + (t.inner_text("body") or "")
+        except Exception:
+            continue
+    body = re.sub(r"\s+", " ", body.lower()).strip()
+    if not body:
         return False
-    phrases = success_phrases or ("thank you for applying", "application received",
-                                  "application submitted", "thanks for applying",
-                                  "we've received your application")
-    return any(s in body for s in phrases)
+
+    phrases = tuple(success_phrases) or SUCCESS_PHRASES
+    if not any(ph in body for ph in phrases):
+        return False
+
+    # Confirmation wording that also carries an error banner is not a success.
+    errors = [e for e in ERROR_PHRASES if e in body]
+    strong = [ph for ph in phrases if ph in body]
+    if errors and not any(len(ph) > 22 for ph in strong):
+        return False
+    return True
 
 
 def _form_scope(page):
@@ -440,6 +546,48 @@ def _form_scope(page):
     return best
 
 
+def llm_answerer(cfg, packet=None, resume_path=None):
+    """Return a callable(job) -> dict of job-specific answers, or None.
+
+    This is what makes answers.resolve()'s job layer live. It is deliberately
+    lazy and failure-tolerant: no LLM reachable means forms still fill from the
+    static bank, which is the old behaviour rather than a crash.
+    """
+    if not cfg.get("use_llm", True):
+        return None
+    try:
+        from llm import answer_questions, get_client, sanitize_resume
+    except Exception:
+        return None
+
+    try:
+        resume_text = (Path(resume_path) if resume_path
+                       else ROOT / "resume.txt").read_text()
+        resume_text = sanitize_resume(resume_text)
+    except Exception:
+        return None
+
+    client, provider = get_client(cfg)
+    if client is None:
+        _shout(f"  [answers] no LLM ({provider}) — using the static answer bank")
+        return None
+    _shout(f"  [answers] job-specific answers via {provider}")
+
+    def _call(job):
+        # A job.json dict is not a Job dataclass; adapt the few fields used.
+        class _J:
+            pass
+
+        j = _J()
+        j.title = job.get("title", "")
+        j.company = job.get("company", "")
+        j.location = job.get("location", "")
+        j.description = job.get("description", "") or ""
+        return answer_questions(client, resume_text, j)
+
+    return _call
+
+
 def build_pdf_for(packet, cfg):
     try:
         import resume_pdf
@@ -453,11 +601,17 @@ def build_pdf_for(packet, cfg):
         return None
 
 
-def apply_one(page, job, packet, cfg, answers, do_submit=False):
+def apply_one(page, job, packet, cfg, answers, do_submit=False, row_id=None,
+              rebuild_pdf=False):
+    """Fill/submit one job. Returns (record, row_id).
+
+    row_id is threaded through so the caller never has to re-scan the tracker
+    to find the row it just submitted.
+    """
     src = (job.get("source") or "").lower()
     adapter = ATS.get(src)
     if not adapter:
-        return {"skipped": f"source '{src}' is not ATS-submittable — apply manually"}
+        return {"skipped": f"source '{src}' is not submit-safe — apply manually"}, row_id
 
     day = AUDIT / date.today().isoformat()
     day.mkdir(parents=True, exist_ok=True)
@@ -467,7 +621,14 @@ def apply_one(page, job, packet, cfg, answers, do_submit=False):
     rec = {"company": job.get("company"), "title": job.get("title"),
            "source": src, "url": job.get("url")}
     try:
-        pdf = build_pdf_for(packet, cfg)
+        # Rebuilding on every dry run overwrote a possibly hand-edited
+        # resume.pdf in the packet. Only regenerate when the file is about to
+        # be uploaded, or when explicitly requested.
+        want_pdf = Path(packet) / "resume.pdf"
+        if do_submit or rebuild_pdf or not want_pdf.exists():
+            pdf = build_pdf_for(packet, cfg)
+        else:
+            pdf = want_pdf
         cover = ""
         cl = Path(packet) / "cover_letter.txt"
         if cl.exists():
@@ -492,12 +653,12 @@ def apply_one(page, job, packet, cfg, answers, do_submit=False):
 
         if not do_submit:
             rec["mode"] = "dry-run (form filled, nothing submitted)"
-            return rec
+            return rec, row_id
 
         if missed:
             rec["mode"] = "submit refused"
             rec["reason"] = "required fields still empty — answer them, then re-run"
-            return rec
+            return rec, row_id
 
         before = page.url
         page.click(adapter["submit"], timeout=15000)
@@ -511,8 +672,33 @@ def apply_one(page, job, packet, cfg, answers, do_submit=False):
     return rec
 
 
-def queue_from_tracker(min_score=80, limit=5):
+def _packet_source(pkt):
+    """Read the real ATS source out of a packet's job.json."""
+    try:
+        return (json.loads((Path(pkt) / "job.json").read_text()).get("source") or "").lower()
+    except Exception:
+        return ""
+
+
+def queue_from_tracker(cfg, min_score=None, limit=None):
+    """Rows ready to apply, filtered *before* the limit is applied.
+
+    Previously this queued every packet_ready row above the score threshold and
+    left apply_one() to bounce non-ATS sources one at a time — which meant
+    --max 3 could spend all three slots on jobs that were never submittable.
+    """
     import tracker
+    aa = cfg.get("auto_apply", {})
+    min_score = aa.get("min_score", 80) if min_score is None else min_score
+    limit = aa.get("max_per_run", 3) if limit is None else limit
+    allowed = {str(s).lower() for s in aa.get("sources", [])}
+
+    # Legacy rows predate the source column; recover it from the packet once.
+    try:
+        tracker.backfill_source(lambda row: _packet_source(ROOT / (row["packet_path"] or "")))
+    except Exception:
+        pass
+
     rows = tracker.list_tracked()
     applied = {(r["dedupe_key"] or "").lower() for r in rows if r["status"] == "applied"}
     out = []
@@ -526,10 +712,31 @@ def queue_from_tracker(min_score=80, limit=5):
         pkt = ROOT / (r["packet_path"] or "")
         if not pkt.exists():
             continue
+        src = (r["source"] or "").lower() or _packet_source(pkt)
+        if allowed and src not in allowed:
+            continue
         out.append((r, pkt))
         if len(out) >= limit:
             break
     return out
+
+
+def list_table(cfg):
+    """--list output: shows what is queued and why anything was skipped."""
+    import tracker
+    aa = cfg.get("auto_apply", {})
+    allowed = {str(s).lower() for s in aa.get("sources", [])}
+    rows = tracker.list_tracked()
+    if not rows:
+        _shout("No tracked jobs yet. Run: python job_agent.py")
+        return
+    for r in rows:
+        pkt = ROOT / (r["packet_path"] or "")
+        src = (r["source"] or "").lower() or _packet_source(pkt)
+        submittable = bool(src) and (not allowed or src in allowed)
+        note = "" if submittable else "  <- manual (not an auto-submit ATS)"
+        _shout(f"#{r['id']:<4} [{r['status']:<13}] score={str(r['score']):<4} "
+               f"{src or '?':<16} {r['title'][:40]:<40} @ {r['company'][:20]}{note}")
 
 
 def main():
@@ -540,24 +747,22 @@ def main():
     ap.add_argument("--dry-run", action="store_true", help="fill only (default)")
     ap.add_argument("--submit", action="store_true", help="actually submit")
     ap.add_argument("--max", type=int, default=3, help="max jobs in a batch")
-    ap.add_argument("--min-score", type=int, default=80)
+    ap.add_argument("--min-score", type=int, default=None,
+                    help="override auto_apply.min_score")
+    ap.add_argument("--url-source", default="greenhouse",
+                    help="which ATS the --url page is (affects submit selector)")
+    ap.add_argument("--rebuild-pdf", action="store_true",
+                    help="rebuild resume.pdf even in a dry run")
     ap.add_argument("--headless", action="store_true")
     ap.add_argument("--pause", action="store_true", help="keep browser open until Enter")
     args = ap.parse_args()
 
+    cfg = json.loads((ROOT / "config.json").read_text())
+
     if args.list:
-        import tracker
-        rows = tracker.list_tracked()
-        if not rows:
-            _shout("No tracked jobs yet. Run: python job_agent.py")
-            return
-        for r in rows:
-            flag = "" if (r["source_ok"] if "source_ok" in r.keys() else True) else ""
-            _shout(f"#{r['id']:<4} [{r['status']:<13}] score={r['score']:<4} "
-                   f"{r['title'][:44]:<44} @ {r['company'][:22]} {flag}")
+        list_table(cfg)
         return
 
-    cfg = json.loads((ROOT / "config.json").read_text())
     aa = cfg.get("auto_apply", {})
     do_submit = args.submit and not aa.get("kill_switch")
 
@@ -573,20 +778,24 @@ def main():
         sys.exit(1)
 
     if args.url and not args.id:
-        jobs = [({"url": args.url, "company": "manual", "title": "manual", "source": "greenhouse"},
-                 None)]
+        jobs = [({"url": args.url, "company": "manual", "title": "manual",
+                  "source": args.url_source.lower()}, None, None)]
     else:
-        rows = queue_from_tracker(args.min_score, args.max)
+        rows = queue_from_tracker(cfg, args.min_score, None if args.id else args.max)
         if args.id:
-            rows = [x for x in rows if x[0]["id"] == args.id] or rows
-        while rows and len([x for x in rows if x[0]["id"]]) > args.max:
-            rows.pop()
+            chosen = [x for x in rows if x[0]["id"] == args.id]
+            if not chosen:
+                _shout(f"#{args.id} is not queued (wrong status, below min_score, "
+                       f"already applied, or not an auto-submit ATS). "
+                       f"Run --list to see what is available.")
+                return
+            rows = chosen
         jobs = []
         for r, pkt in rows:
             job = json.loads((pkt / "job.json").read_text())
             job.setdefault("url", r["url"])
-            job.setdefault("source", "unknown")
-            jobs.append((job, pkt))
+            job.setdefault("source", r["source"] or "unknown")
+            jobs.append((job, pkt, r["id"]))
 
     if not jobs:
         _shout(f"Nothing queued at score >= {args.min_score}. Try a lower --min-score.")
@@ -596,24 +805,23 @@ def main():
     results = []
     with sync_playwright() as p:
         ctx, page = open_session(p, args.headless)
-        for job, pkt in jobs:
+        for job, pkt, row_id in jobs:
             _shout(f"\n→ {job.get('title')} @ {job.get('company')}")
-            answers = answer_bank.resolve(cfg, job, pkt)
+            answers = answer_bank.resolve(cfg, job, pkt, llm_answerer(cfg, pkt))
             if not answers.get("expected_salary"):
                 _shout("  [note] expected_salary is blank — salary fields will be skipped "
                        "(set auto_apply.expected_salary in config.json)")
-            rec = apply_one(page, job, pkt, cfg, answers, do_submit)
+            rec, row_id = apply_one(page, job, pkt, cfg, answers, do_submit,
+                                    row_id, args.rebuild_pdf)
             _shout("  " + json.dumps({k: v for k, v in rec.items() if k != "fields"}))
             results.append(rec)
-            if rec.get("submitted") and pkt is not None:
+            if rec.get("submitted") and row_id is not None:
                 try:
                     import tracker
-                    tracker.set_status(
-                        [r["id"] for r, q in queue_from_tracker(0, 999) if q == pkt][0],
-                        "applied", notes=f"auto-submitted {date.today().isoformat()}",
-                    )
-                except Exception:
-                    pass
+                    tracker.set_status(row_id, "applied",
+                                       notes=f"auto-submitted {date.today().isoformat()}")
+                except Exception as e:
+                    _shout(f"  [warn] could not mark #{row_id} applied: {e}")
             time.sleep(2)
         if args.pause:
             input("\nBrowser stays open. Press Enter to close…")

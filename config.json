@@ -8,10 +8,11 @@
     "location": "Chennai, Tamil Nadu, India",
     "linkedin": "",
     "notice_period": "Immediate",
-    "work_authorization": "India",
+    "work_authorization": "Yes — Indian citizen, legally authorized to work",
     "relocation": "Chennai only, or Remote (India)",
     "career_end_year": 2024,
-    "headline": "Program & Delivery Management"
+    "headline": "Program & Delivery Management",
+    "sponsorship_required": "No — do not require sponsorship"
   },
   "queries": [
     "Program Manager Chennai",
@@ -74,6 +75,9 @@
   "ollama_model_tailoring": "qwen3:8b",
   "use_llm": true,
   "llm_provider": "auto",
+  "adzuna_app_id": "",
+  "adzuna_app_key": "",
+  "jooble_api_key": "",
   "gemini_api_key": "",
   "gemini_model": "gemini-2.5-flash",
   "llm_delay_seconds": 1.5,

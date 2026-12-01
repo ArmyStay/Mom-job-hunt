@@ -41,6 +41,11 @@ BANK = {
     ),
     "linkedin_url": "",
     "how_did_you_hear": "Company careers page",
+    # Free-text boxes. Filled per job by the LLM layer (llm.answer_questions);
+    # empty here so nothing generic is ever submitted in their place.
+    "why_company": "",
+    "why_role": "",
+    "about_you": "",
 }
 
 # Order matters: most specific first. Matched against the resolved label text.
@@ -51,6 +56,12 @@ FIELD_MAP = [
     (r"full[\s_-]*name|candidate[\s_-]*name|your[\s_-]*name|^name$|^name[\s|]", "full_name"),
     (r"e-?mail", "email"),
     (r"phone|mobile|contact[\s_-]*number|telephone", "phone"),
+    (r"why.*(want|interested|join).*(work|company|us|role|position)|why\s+this\s+(company|role)|"
+     r"what\s+attracts\s+you|reason\s+for\s+(applying|interest)", "why_company"),
+    (r"why.*(good|right)\s+fit|why\s+should\s+we|what\s+makes\s+you|"
+     r"why\s+are\s+you\s+(a\s+)?(good|best)\s+(fit|candidate)", "why_role"),
+    (r"tell\s+us\s+about\s+(yourself|you)|professional\s+summary|"
+     r"brief(ly)?\s+(describe|introduce)|about\s+yourself|summary\s+about", "about_you"),
     (r"location|current[\s_-]*(location|city)|where.*(based|located)|^city$|\bcity\b|^address$", "current_location"),
     (r"linkedin|portfolio|personal[\s_-]*website|github", "linkedin_url"),
     (r"current[\s_-]*(company|employer)|present[\s_-]*employer|current[\s_-]*organi[sz]ation", "current_company"),
@@ -93,6 +104,12 @@ OPTION_PREFS = {
     "highest_education": ["mba", "master", "post graduate", "postgraduate"],
 }
 
+# Free-text keys resolve even when empty: the caller needs to know *which*
+# box is a "why this company" question so it can either fill the LLM answer or
+# leave it blank — never drop the cover letter into it by falling through to a
+# generic a match.
+FREE_TEXT = {"why_company", "why_role", "about_you"}
+
 # Numeric answers ("22") need bucket matching against "16-20", "20+ years".
 NUMERIC_BUCKET = re.compile(r"(\d+)\s*(?:-|–|to)\s*(\d+)|(\d+)\s*\+")
 
@@ -116,7 +133,8 @@ def key_for(label, answers=None):
         if re.search(pattern, label):
             if key == "__skip__":
                 return None
-            if answers is not None and not str(answers.get(key) or "").strip():
+            if (key not in FREE_TEXT and answers is not None
+                    and not str(answers.get(key) or "").strip()):
                 return None
             return key
     return None
@@ -153,14 +171,19 @@ def resolve(cfg, job=None, packet=None, llm_call=None):
             return answers
         except Exception:
             pass
+    got_llm = False
     if job is not None and llm_call is not None:
         try:
             extra = llm_call(job)
-            if isinstance(extra, dict):
+            if isinstance(extra, dict) and extra:
                 answers.update({k: v for k, v in extra.items() if v})
+                got_llm = True
         except Exception:
             pass
-    if cache:
+    # Only cache when the job-specific layer actually ran, otherwise an
+    # offline run would pin the generic bank and the LLM answers would never
+    # be retried.
+    if cache and (got_llm or job is None):
         try:
             cache.write_text(json.dumps(answers, indent=2, ensure_ascii=False))
         except Exception:
