@@ -28,10 +28,25 @@ def connect():
         """CREATE TABLE IF NOT EXISTS tracked (
             id INTEGER PRIMARY KEY AUTOINCREMENT, dedupe_key TEXT, title TEXT,
             company TEXT, url TEXT, score INTEGER, status TEXT DEFAULT 'new',
-            applied_date TEXT, notes TEXT, packet_path TEXT, created TEXT)"""
+            applied_date TEXT, notes TEXT, packet_path TEXT, created TEXT,
+            source TEXT)"""
     )
+    _migrate(con)
     con.commit()
     return con
+
+
+def _migrate(con):
+    """Add columns introduced after a database already exists.
+
+    CREATE TABLE IF NOT EXISTS does nothing to an existing table, so a laptop
+    with a job_hunt.db from an earlier run would raise
+    "no such column: source" on every insert. Add missing columns in place.
+    """
+    have = {r[1] for r in con.execute("PRAGMA table_info(tracked)")}
+    for column, decl in (("source", "TEXT"),):
+        if column not in have:
+            con.execute(f"ALTER TABLE tracked ADD COLUMN {column} {decl}")
 
 
 def init_db():
@@ -63,15 +78,44 @@ def add_tracked(job, score, packet_path):
     con = connect()
     cur = con.execute(
         """INSERT INTO tracked
-           (dedupe_key, title, company, url, score, status, packet_path, created)
-           VALUES (?, ?, ?, ?, ?, 'packet_ready', ?, ?)""",
+           (dedupe_key, title, company, url, score, status, packet_path,
+            created, source)
+           VALUES (?, ?, ?, ?, ?, 'packet_ready', ?, ?, ?)""",
         (job.dedupe_key, job.title, job.company, job.url, score, packet_path,
-         datetime.now().isoformat(timespec="seconds")),
+         datetime.now().isoformat(timespec="seconds"), getattr(job, "source", "")),
     )
     con.commit()
     tid = cur.lastrowid
     con.close()
     return tid
+
+
+def set_source(tid, source):
+    con = connect()
+    con.execute("UPDATE tracked SET source=? WHERE id=?", (source, tid))
+    con.commit()
+    con.close()
+
+
+def backfill_source(get_source):
+    """Fill in source for rows created before the column existed.
+
+    get_source(row) -> str | None; called only for rows with a NULL source.
+    """
+    con = connect()
+    rows = con.execute("SELECT * FROM tracked WHERE source IS NULL OR source=''").fetchall()
+    filled = 0
+    for row in rows:
+        try:
+            src = get_source(row)
+        except Exception:
+            src = None
+        if src:
+            con.execute("UPDATE tracked SET source=? WHERE id=?", (src, row["id"]))
+            filled += 1
+    con.commit()
+    con.close()
+    return filled
 
 
 def set_status(tid, status, notes=None):

@@ -42,10 +42,25 @@ python autofill.py --list                        # packets ready to apply
 python autofill.py --id 3 --dry-run              # fill one, screenshot, leave open
 python autofill.py --submit --max 3 --min-score 80   # submit up to 3
 python resume_pdf.py packets/<dir>               # rebuild just the resume PDF
+python autofill.py --id 3 --dry-run --rebuild-pdf    # force a fresh PDF in dry-run
 ```
+
+A dry run no longer rebuilds `resume.pdf` — it used to overwrite a hand-edited
+copy in the packet every pass. It is now regenerated only when the file is
+missing or about to be uploaded, or when you pass `--rebuild-pdf`.
+
+`--list` shows the ATS each job came from and flags anything that is not
+auto-submittable, so you can see why a row is not queued.
 
 Every attempt writes a full-page screenshot and a JSON record to
 `audit/<date>/`. Read those before you trust `--submit`.
+
+**Answering free-text questions:** with an LLM configured, `llm.answer_questions`
+drafts `why_company`, `why_role`, `about_you` and a career-gap sentence from the
+JD, and they are routed to the matching boxes. Blank answers are left blank —
+the cover letter is never pasted into a "why do you want to work here" box as a
+stand-in. Answers are cached per packet in `answers_resolved.json` so a retry
+does not spend another API call; delete that file to force a rewrite.
 
 **Guardrails that are actually enforced in code:**
 
@@ -56,6 +71,10 @@ Every attempt writes a full-page screenshot and a JSON record to
 - `submit_daily_cap` and `max_per_run` bound the blast radius
 - jobs already marked `applied` are never queued again (dedupe is on
   title+company+city, so a role seen on both Adzuna and Greenhouse is one job)
+- the queue is filtered by `auto_apply.sources` *before* `max_per_run` is
+  applied, so non-ATS rows cannot consume a submission slot
+- success is confirmed by the ATS's own confirmation wording, never by a URL
+  change — forms redirect back with validation errors all the time
 - a persistent Chrome profile (`--disable-blink-features=AutomationControlled`,
   real cookies) so runs do not look like a fresh bot every morning
 

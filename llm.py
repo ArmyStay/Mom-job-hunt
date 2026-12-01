@@ -226,3 +226,34 @@ def tailor_job(client, resume_text, job):
     keys = ("cover_letter", "resume_tweaks", "tailored_resume",
             "interview_prep", "outreach_note")
     return {k: data.get(k, "") for k in keys}
+
+
+# ---------------------------------------------------------------------------
+# Job-specific answers for ATS free-text questions ("why this company?").
+# Field answers only — not resume claims. The prompt is fenced the same way as
+# scoring/tailoring so the model cannot invent experience.
+# ---------------------------------------------------------------------------
+ANSWERS_SYSTEM = """You are filling in short free-text questions on a job
+application form. Answer in first person as the candidate, using ONLY facts
+present in the resume below. Never invent employers, dates, metrics, or skills.
+Keep each answer 1-3 sentences, warm and specific, no cliches, no flattery.
+Return ONLY a JSON object with these keys (omit a key if the form would not
+plausibly ask it):
+{"why_company": "<why this company/role, tied to something concrete in the job description>",
+"why_role": "<why this candidate is a fit for this specific role>",
+"about_you": "<2-3 sentence professional summary tailored to this job>",
+"career_gap": "<one confident, positive sentence explaining the 2024-2026 break>"}"""
+
+
+def answer_questions(client, resume_text, job):
+    """Short free-text form answers. Returns dict; {} on any failure."""
+    user = (
+        f"RESUME:\n{resume_text[:6000]}\n\n"
+        f"JOB TITLE: {job.title}\nCOMPANY: {job.company}\n"
+        f"LOCATION: {job.location}\n"
+        f"DESCRIPTION:\n{(job.description or '')[:3500]}"
+    )
+    data = _parse_json(client.chat(ANSWERS_SYSTEM, user, json_mode=True))
+    keys = ("why_company", "why_role", "about_you", "career_gap")
+    out = {k: (data.get(k) or "").strip() for k in keys}
+    return {k: v for k, v in out.items() if v}
