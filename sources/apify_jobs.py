@@ -117,10 +117,24 @@ def _actor_input(actor_key, query, cfg):
 
     if actor_key == "naukri":
         # valig/naukri-jobs-scraper. wfhType: 0=office, 2=remote, 3=hybrid.
+        #
+        # searchUrl takes precedence over keywords/location. This matters: a
+        # live test sent keywords="Program Manager" + location="Chennai" and
+        # Naukri returned a general Chennai feed (Supply Planner, Mechanical
+        # Engineer, R2R Director) — the keyword was not applied at all. A real
+        # search URL carries the filters Naukri actually honours.
+        if query.get("searchUrl"):
+            payload = {
+                "searchUrl": query["searchUrl"],
+                "sort": query.get("sort", "f"),
+                "limit": limit,
+            }
+            return payload
+
         payload = {
             "keywords": query.get("keywords", ""),
             "location": query.get("location", "Chennai"),
-            "sort": "f",              # sort by date — newest first
+            "sort": query.get("sort", "f"),   # sort by date — newest first
             "jobAge": str(query.get("jobAge", "7")),
             "limit": limit,
         }
@@ -366,5 +380,11 @@ if __name__ == "__main__":
             print(f"  ${r['usd']:.3f}  {r['results']:3} results  {r['actor']}")
     print("\nConfigured searches:")
     for q in cfg.get("apify_queries") or []:
-        print(f"  [{q.get('actor','linkedin'):8}] {q.get('keywords',''):34} "
-              f"{q.get('location','')}")
+        if q.get("searchUrl"):
+            # Show the meaningful part of the URL, not the whole thing.
+            from urllib.parse import unquote
+            tail = unquote(q["searchUrl"]).split("naukri.com/")[-1]
+            print(f"  [{q.get('actor','naukri'):8}] {tail[:70]}")
+        else:
+            print(f"  [{q.get('actor','linkedin'):8}] {q.get('keywords',''):34} "
+                  f"{q.get('location','')}")
