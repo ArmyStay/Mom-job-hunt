@@ -35,6 +35,29 @@ Why it is not *unattended* by default: expected salary, notice period, and
 does more damage than a day's delay. So the default is `--dry-run`, and
 `--submit` is opt-in per run behind a config flag.
 
+### Per-ATS quirks this handles
+
+Learned from AIHawk's plugin notes (MIT), which encode many real trial runs.
+These are the fields that do *not* behave like a normal form:
+
+| ATS | The trap |
+|---|---|
+| Greenhouse | `#resume` is hidden by CSS and refuses a direct upload — you must click `[aria-labelledby='upload-label-resume'] button` first |
+| Lever | Upload the CV **first**; Lever may autofill and overwrite answers typed before it. "Success!" after upload ≠ application sent |
+| Workable | Two file inputs; the one that accepts the file is `#description_input_<id>`, not `#input_files_input_<id>` |
+| Ashby | The first file input is a decoy "Autofill from resume"; the real one is `#_systemfield_resume` |
+| SmartRecruiters | Multi-step, inside a shadow root — "Next" until the last step |
+
+Cookie banners (Workable's "Cookie Consent", SmartRecruiters' OneTrust) are
+dismissed before any clicking, because a banner eats the click.
+
+### Submission is three states, not two
+
+`submitted` / `rejected` / `unknown`. A form still showing with no error is
+**unknown**, not a failure — a send can take seconds to leave the page, and
+retrying an unknown risks a double application. Only validation errors and
+explicit failure messages count as rejected.
+
 ### Applying: the commands
 
 ```bash
@@ -262,6 +285,28 @@ search URLs itself (`hirist.tech/search/<keyword>?minexp=..&maxexp=..`).
 Practical note: these boards search by *keyword and experience*, not city, so
 you steer location with a "are you based in Chennai?" screening answer plus the
 existing location filter.
+
+### The bridge: `indian_boards.py`
+
+Run both tools rather than merging them — their bots are tested against live
+sites, ours is not, and rewriting them here would be strictly worse. The bridge
+supplies the half they lack: the Chennai filter and a single source of truth for
+screening answers.
+
+```bash
+git clone https://github.com/Ashish94312/job-apply-bots ../job-apply-bots
+
+python indian_boards.py --answers         # screening answers derived from our config
+python indian_boards.py --write-configs   # push keywords + answers into their config.yaml
+python indian_boards.py --status          # what have the bots applied to?
+python indian_boards.py --run hirist --dry-run
+python indian_boards.py --import-applied  # mirror their applications into job_hunt.db
+```
+
+`--import-applied` is the important one: it reads their SQLite history and marks
+those jobs `applied` in our tracker, so the main pipeline never re-suggests or
+re-applies to something a bot already sent. It only mirrors `applied` and
+`already_applied` — `skipped` and `needs_manual` stay out.
 
 ## Finding company slugs
 

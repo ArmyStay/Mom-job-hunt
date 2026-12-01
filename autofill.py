@@ -45,6 +45,19 @@ import answers as answer_bank
 AUDIT = ROOT / "audit"
 PROFILE = ROOT / ".chrome-profile"
 
+# Per-ATS knowledge, largely from AIHawk's plugin notes (MIT) which encode
+# hundreds of real trial runs. The interesting bits are the fields that do NOT
+# behave like a normal form:
+#
+#  - Greenhouse: the visible file widget is a button; the real <input type=file>
+#    (#resume) is hidden by CSS and refuses a direct upload.
+#  - Lever: upload the CV FIRST (it may autofill the form and overwrite answers),
+#    and "Success!" after upload is not a submitted application.
+#  - Workable: there are two file inputs. The one that accepts the file is
+#    #description_input_<id>, not the obvious #input_files_input_<id>.
+#  - Ashby: the first file input is a decoy "Autofill from resume"; the real one
+#    is #_systemfield_resume. Yes/No are buttons, not radios.
+#
 # Entry URL, submit selector, and the ATS's own success wording.
 ATS = {
     "greenhouse": {
@@ -75,6 +88,59 @@ ATS = {
 }
 
 SUBMITTABLE = tuple(ATS)
+
+# Upload/answer quirks per ATS. Selectors are tried in order; the first that
+# exists wins. "upload_first" means set the file before touching any text field.
+ATS_HINTS = {
+    "greenhouse": {
+        "upload_first": False,
+        "file_candidates": [
+            "#resume",                                  # hidden but usually accepts
+            "input[type=file][name='resume']",
+            "input[type=file]",
+        ],
+        "file_trigger": [                                # click to reveal/unlock
+            "[aria-labelledby='upload-label-resume'] button",
+            "button:has-text('Attach')",
+        ],
+        "textarea_extra": ["#cover_letter_text", "textarea[name*='cover']"],
+        # Closed postings redirect to /<company>?error=true
+        "closed_hint": "?error=true",
+    },
+    "lever": {
+        "upload_first": True,     # upload, then re-read: Lever may overwrite fields
+        "file_candidates": ["#resume-upload-input", "input[name='resume']"],
+        "file_trigger": ["a:has-text('ATTACH RESUME')", ".resume-upload-btn"],
+        "textarea_extra": ["textarea[name='comments']"],
+    },
+    "workable": {
+        "upload_first": False,
+        "file_candidates": [
+            "input[id^='description_input_']",   # the one that actually takes it
+            "input[id^='input_files_input_']",
+            "input[type=file]",
+        ],
+        "file_trigger": [],
+        "textarea_extra": ["textarea[name*='cover']"],
+        "dismiss": ["div[aria-label='Cookie Consent'] button:has-text('Decline all')"],
+    },
+    "ashby": {
+        "upload_first": False,
+        "file_candidates": ["#_systemfield_resume", "input[type=file]"],
+        "file_trigger": [],
+        "textarea_extra": [],
+        # First file input is "Autofill from resume" — never use it.
+        "file_skip": ["input[type=file] >> nth=0"],
+    },
+    "smartrecruiters": {
+        "upload_first": False,
+        "file_candidates": ["input[type=file]"],
+        "file_trigger": [],
+        "textarea_extra": ["textarea[name*='message']"],
+        "dismiss": ["#onetrust-reject-all-handler"],
+        "multistep": True,      # "Next" until the last step, then submit
+    },
+}
 
 LABEL_JS = r"""
 el => {
@@ -326,6 +392,70 @@ def _fill_radio_group(scope, el, value, key=None):
     return False
 
 
+def upload_resume(page, scope, ats, resume_pdf):
+    """Attach the CV using the ATS-specific file input.
+
+    Generic "first input[type=file]" is wrong on three of the five supported
+    ATSs: Greenhouse hides the real input behind a button, Workable has two
+    inputs and only the second accepts the file, Ashby's first one is a decoy
+    that autofills from the CV. Returns (ok, detail).
+    """
+    if not resume_pdf:
+        return False, "no resume PDF"
+    hints = ATS_HINTS.get(ats, {})
+    candidates = hints.get("file_candidates") or ["input[type=file]"]
+
+    # Click any reveal/unlock trigger first (Greenhouse, Lever).
+    for trig in hints.get("file_trigger") or []:
+        try:
+            t = scope.query_selector(trig)
+            if t and t.is_visible():
+                t.click(timeout=3000)
+                page.wait_for_timeout(400)
+                break
+        except Exception:
+            continue
+
+    skip_first = bool(hints.get("file_skip"))
+    for idx, sel in enumerate(candidates):
+        if skip_first and idx == 0:
+            # Ashby: explicitly skip the "Autofill from resume" input.
+            if sel.startswith("input[type=file]"):
+                continue
+        try:
+            inputs = scope.query_selector_all(sel)
+        except Exception:
+            continue
+        for el in inputs:
+            try:
+                el.set_input_files(str(resume_pdf))
+                page.wait_for_timeout(500)
+                # Confirm the file landed somewhere visible.
+                name = Path(resume_pdf).name
+                try:
+                    body = (scope.inner_text("body") or "")[:20000]
+                    shown = name in body or "resume" in body.lower()
+                except Exception:
+                    shown = True
+                return True, f"{sel} (visible={shown})"
+            except Exception:
+                continue
+    return False, "no file input accepted the resume"
+
+
+def dismiss_blockers(scope, ats):
+    """Click cookie/consent banners that swallow clicks."""
+    for sel in ATS_HINTS.get(ats, {}).get("dismiss") or []:
+        try:
+            el = scope.query_selector(sel)
+            if el and el.is_visible():
+                el.click(timeout=3000)
+                return sel
+        except Exception:
+            continue
+    return None
+
+
 def fill_form(scope, answers, resume_pdf=None, cover_letter=None):
     """Fill every resolvable field in a page or frame.
 
@@ -341,13 +471,8 @@ def fill_form(scope, answers, resume_pdf=None, cover_letter=None):
         label = _label_of(el)
 
         if kind == "file":
-            if resume_pdf:
-                try:
-                    el.set_input_files(str(resume_pdf))
-                    filled += 1
-                    labels_done.append(f"FILE:{label[:60]}")
-                except Exception as e:
-                    _shout(f"  [warn] resume upload failed: {e}")
+            # Handled separately by upload_resume() once, before text fields:
+            # the right input is ATS-specific and sometimes hidden or a decoy.
             continue
         if kind in ("submit", "button", "image", "reset", "search"):
             continue
@@ -496,41 +621,62 @@ SUCCESS_PHRASES = (
     "application submitted", "we've received your application",
     "we have received your application", "successfully applied",
     "your application has been", "application complete",
+    # Observed on real forms (Ashby and Workable respectively).
+    "application was successfully submitted",
+    "successfully submitted", "your application was submitted",
 )
 
 
-def looks_submitted(page, url_before=None, success_phrases=(), scope=None):
-    """True only when the page shows confirmation wording.
+def submission_state(page, url_before=None, success_phrases=(), scope=None):
+    """Classify the result of a submit as submitted / rejected / unknown.
 
-    On success ATS pages the error phrases above do not appear, so the error
-    check is a cheap way to avoid a false positive from a page that happens to
-    contain both generic copy and an error.
+    Returns "submitted", "rejected", or "unknown".
+
+    Why three states instead of a boolean: a send can take seconds to leave the
+    form. AIHawk's trial notes put it well — a form still on the page with no
+    error is *unknown*, not a failure; only a validation error or an explicit
+    failure message means rejected. Treating "unknown" as failure would make us
+    retry and double-apply, which is the worst outcome.
     """
-    if scope is None:
-        targets = [page]
-    else:
-        targets = [scope]
-
-    body = ""
-    for t in targets:
-        try:
-            body += " " + (t.inner_text("body") or "")
-        except Exception:
-            continue
-    body = re.sub(r"\s+", " ", body.lower()).strip()
-    if not body:
-        return False
+    target = scope if scope is not None else page
+    try:
+        body = re.sub(r"\s+", " ", (target.inner_text("body") or "").lower()).strip()
+    except Exception:
+        body = ""
+    try:
+        url = target.url or ""
+    except Exception:
+        url = ""
 
     phrases = tuple(success_phrases) or SUCCESS_PHRASES
-    if not any(ph in body for ph in phrases):
-        return False
+    if body and any(ph in body for ph in phrases):
+        return "submitted"
 
-    # Confirmation wording that also carries an error banner is not a success.
-    errors = [e for e in ERROR_PHRASES if e in body]
-    strong = [ph for ph in phrases if ph in body]
-    if errors and not any(len(ph) > 22 for ph in strong):
-        return False
-    return True
+    # Unambiguous failure wording.
+    hard_fail = ("could not submit", "couldn't submit", "there was a problem",
+                 "something went wrong", "please fix", "please correct",
+                 "is required", "required field", "invalid phone", "invalid email")
+    if body and any(e in body for e in hard_fail):
+        return "rejected"
+
+    # ATS-specific confirmation locations.
+    if re.search(r"/confirmation|/thanks|thank-you", url, re.I):
+        return "submitted"
+    if "leverageappid=" in url.lower() or "leverappid=" in url.lower():
+        # Lever redirects to the employer site; nothing on the page confirms it,
+        # but the application's id in the URL means it was received.
+        return "submitted"
+    if re.search(r"error=true", url):
+        return "rejected"
+
+    if body and any(e in body for e in ERROR_PHRASES):
+        return "rejected"
+    return "unknown"
+
+
+def looks_submitted(page, url_before=None, success_phrases=(), scope=None):
+    """Backwards-compatible: True only for a confident success."""
+    return submission_state(page, url_before, success_phrases, scope) == "submitted"
 
 
 def _form_scope(page):
@@ -645,11 +791,28 @@ def apply_one(page, job, packet, cfg, answers, do_submit=False, row_id=None,
         except Exception:
             pass
 
+        dismissed = dismiss_blockers(scope, src)
+
+        # Lever: upload the CV first, then re-read the page — Lever may fill
+        # fields from it, and anything we type before that can be overwritten.
+        hints = ATS_HINTS.get(src, {})
+        up_ok, up_detail = None, None
+        if hints.get("upload_first"):
+            up_ok, up_detail = upload_resume(page, scope, src, pdf)
+            page.wait_for_timeout(1200)
+
         filled, missed, done = fill_form(scope, answers, pdf, cover)
+
+        if up_ok is None:
+            up_ok, up_detail = upload_resume(page, scope, src, pdf)
+        if up_ok:
+            filled += 1
+            done.append(f"FILE:{up_detail}")
         page.wait_for_timeout(400)
         page.screenshot(path=str(shot), full_page=True)
         rec.update(filled=filled, missing_required=missed,
-                   fields=done[:25], screenshot=str(shot))
+                   resume_uploaded=bool(up_ok), upload_detail=up_detail,
+                   dismissed=dismissed, fields=done[:25], screenshot=str(shot))
 
         if not do_submit:
             rec["mode"] = "dry-run (form filled, nothing submitted)"
@@ -664,9 +827,16 @@ def apply_one(page, job, packet, cfg, answers, do_submit=False, row_id=None,
         page.click(adapter["submit"], timeout=15000)
         page.wait_for_timeout(5000)
         page.screenshot(path=str(day / f"{tag}-after.png"), full_page=True)
-        ok = looks_submitted(page, before, adapter["success"])
-        rec["submitted"] = ok
-        rec["mode"] = "submitted" if ok else "submitted (unconfirmed — check screenshot)"
+        state = submission_state(page, before, adapter["success"])
+        rec["submission_state"] = state
+        rec["submitted"] = state == "submitted"
+        if state == "submitted":
+            rec["mode"] = "submitted"
+        elif state == "unknown":
+            # Do NOT retry: a second submission could double-apply.
+            rec["mode"] = "sent, unconfirmed — check the screenshot, do not re-run"
+        else:
+            rec["mode"] = "rejected by the form — fields need fixing"
     except Exception as e:
         rec["error"] = str(e)[:400]
     return rec
