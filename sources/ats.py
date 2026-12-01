@@ -79,7 +79,22 @@ def fetch_ashby(slug):
     r.raise_for_status()
     jobs = []
     for j in r.json().get("jobs", []):
-        loc = j.get("locationName", "")
+        # Ashby uses several field names depending on the board's age, and many
+        # boards return none of them — which is how ~20 OpenAI roles reached the
+        # digest with a blank location. Try them all.
+        loc = (j.get("locationName") or j.get("location")
+               or (j.get("address") or {}).get("postalAddress", {}).get("addressLocality")
+               or "")
+        if isinstance(loc, dict):
+            loc = loc.get("name", "") or ""
+        loc = str(loc)
+        # Add secondary locations so "Remote - India" is not missed when the
+        # primary is a US office.
+        for sec in (j.get("secondaryLocations") or []):
+            if isinstance(sec, dict):
+                extra = sec.get("location") or sec.get("name") or ""
+                if extra and str(extra).lower() not in loc.lower():
+                    loc = f"{loc}; {extra}".strip("; ")
         jobs.append(
             Job(
                 id=str(j.get("id", "")),

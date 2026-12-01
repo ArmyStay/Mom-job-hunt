@@ -35,6 +35,29 @@ Why it is not *unattended* by default: expected salary, notice period, and
 does more damage than a day's delay. So the default is `--dry-run`, and
 `--submit` is opt-in per run behind a config flag.
 
+### Per-ATS quirks this handles
+
+Learned from AIHawk's plugin notes (MIT), which encode many real trial runs.
+These are the fields that do *not* behave like a normal form:
+
+| ATS | The trap |
+|---|---|
+| Greenhouse | `#resume` is hidden by CSS and refuses a direct upload — you must click `[aria-labelledby='upload-label-resume'] button` first |
+| Lever | Upload the CV **first**; Lever may autofill and overwrite answers typed before it. "Success!" after upload ≠ application sent |
+| Workable | Two file inputs; the one that accepts the file is `#description_input_<id>`, not `#input_files_input_<id>` |
+| Ashby | The first file input is a decoy "Autofill from resume"; the real one is `#_systemfield_resume` |
+| SmartRecruiters | Multi-step, inside a shadow root — "Next" until the last step |
+
+Cookie banners (Workable's "Cookie Consent", SmartRecruiters' OneTrust) are
+dismissed before any clicking, because a banner eats the click.
+
+### Submission is three states, not two
+
+`submitted` / `rejected` / `unknown`. A form still showing with no error is
+**unknown**, not a failure — a send can take seconds to leave the page, and
+retrying an unknown risks a double application. Only validation errors and
+explicit failure messages count as rejected.
+
 ### Applying: the commands
 
 ```bash
@@ -111,9 +134,38 @@ checklist.md        the exact steps, including marking it applied
    (or env `GEMINI_API_KEY`). Default model `gemini-2.5-flash` — the free
    tier (~1,500 req/day) is far more than the ~35 calls/day this agent makes.
 2. **Ollama** — local, private, offline-capable. Install from
-   https://ollama.com/download, then `ollama pull qwen3:8b` (needs Ollama
-   v0.20.2+ for gemma4). On the Acer Predator (RTX 5070, 16 GB RAM) you can
-   use `gemma3:12b`/`qwen3:14b` for tailoring via `ollama_model_tailoring`.
+   https://ollama.com/download, then pull one model:
+
+   ```
+   ollama pull gemma4:12b      # 7.7-8.0GB, 256K context — the pick
+   ```
+
+   **Why this one, for a 12GB card (RTX 5070) and 16GB of system RAM:**
+
+   | Model | Download | Fits 12GB? | Notes |
+   |---|---|---|---|
+   | **gemma4:12b** | **7.7–8.0GB** | **Yes, comfortably** | Current generation, 256K context, strong instruction following |
+   | gemma4:12b-it-qat | 7.2GB | Yes | Quantisation-aware version, slightly smaller |
+   | qwen3.5:9b | 6.6–7.6GB | Yes | Faster; 256K context; hybrid thinking |
+   | qwen3:14b | ~9GB | Yes, tight | Previous generation; leaves little room for context |
+   | gemma4:26b | 16–19GB | **No** | Spills to CPU → single-digit tok/s |
+   | qwen3.5:27b | 17–20GB | **No** | Same trap |
+
+   The 12B is the sweet spot: newer than qwen3:14b, smaller, and with far more
+   headroom for the KV cache. Anything at 16GB+ *almost* fits and Ollama will
+   silently split it across GPU and CPU — which is slower than a smaller model
+   that fits entirely.
+
+   After installing, run `ollama ps` after a run: it should say `100% GPU`.
+   If it says anything else, pick a smaller model or lower `ollama_num_ctx`.
+
+   **Tuning knobs** in `config.json`:
+   - `ollama_num_ctx` (8192) — Ollama's default context is small; resume + JD +
+     output exceeds it and gets truncated silently
+   - `ollama_think` (false) — Qwen3/Gemma4 can "think" before answering, which
+     for "score this job 1-100" just adds seconds. Set `true` if you want it
+   - `ollama_temperature` (0.2) — repeatable scores, not creative ones
+
 3. **Keyword scoring** — always works, no LLM needed.
 
 **Rate-limit safety:** calls are throttled (`llm_delay_seconds`) and capped
@@ -161,12 +213,16 @@ salary entry are painful on a phone, and the packets live there.
 2. **LLM:** Gemini key (above) *or* Ollama + `ollama pull qwen3:8b`
 3. **Dependencies:** `pip install -r requirements.txt` then
    `playwright install chromium` (only needed for `autofill.py`)
-4. **Free API keys** (optional but recommended — Adzuna is the best India
+4. **Free API key** (optional but recommended — Adzuna is the best India
    source):
-   - Adzuna: https://developer.adzuna.com (instant App ID + App Key)
-   - Jooble: https://jooble.org/api/about (emailed key)
-   Paste them into `config.json` (or env vars `ADZUNA_APP_ID`,
-   `ADZUNA_APP_KEY`, `JOOBLE_API_KEY`).
+   - Jooble: https://jooble.org/api/about (emailed key, **100 requests/day**)
+   - Adzuna is **not used**: it requires a credit card beyond a 25-call trial.
+     `sources/adzuna.py` is kept as documentation in case that changes.
+   Paste it into `config.json` (`jooble_api_key`) or the `JOOBLE_API_KEY` env var.
+
+   Because of the 100/day cap, Jooble queries are **batched** — one call per
+   `jooble_max_calls_per_run` (default 2) instead of one per query. Eight
+   queries at one call each would burn the whole quota in 12 runs.
 5. **Employer boards** — add Chennai employers under `"ats"` in `config.json`
    (see "Finding company slugs"). Verify with `python tools/check_ats.py`.
 6. **Resume dates:** `resume.txt` and `profile.md` already say Citi ends 2024.
@@ -200,6 +256,90 @@ The agent runs daily (fresh Pages + new matches caught early); the email
 only sends on the configured weekday. The LLM must be reachable (Gemini
 needs internet; Ollama must be running — it autostarts after install on
 Windows/macOS; on Linux: `systemctl enable --now ollama`).
+
+## Where the real Chennai roles actually are
+
+Worth knowing before you spend a weekend adding companies. I classified every
+career URL in a public Chennai company directory (170+ employers, 519 links):
+
+| Platform | Links | Usable by this tool? |
+|---|---|---|
+| Company's own careers page | 247 | No — scrape only |
+| LinkedIn | 184 | No — ToS |
+| Workday | 28 | No — account + email OTP per company |
+| Taleo / Oracle | 9 | No |
+| **Greenhouse** | **7** | **Yes** |
+| SmartRecruiters | 2 | Yes |
+| Lever | 1 | Yes |
+| Jobvite, Amazon, Eightfold, iCIMS | 9 | No |
+
+**Only ~2% of Chennai employers expose a free job API.** The big banks and IT
+majors run Workday or their own portals. So a "50 ATS employers" list will not
+fill up with Chennai jobs no matter how long it is — the coverage simply isn't
+there on those platforms.
+
+That's why `config.json` ships with 9 *verified* Chennai boards instead of 50
+guessed ones, and why the Indian job boards below matter more than ATS feeds
+for local volume.
+
+### Check any list before trusting it
+
+```bash
+# saved CSV from a public board list (columns: company,ats,slug)
+python tools/pick_boards.py --csv boards.csv
+
+# what are the boards already in config.json actually posting?
+python tools/pick_boards.py --config
+
+# add whatever qualifies straight into config.json
+python tools/pick_boards.py --csv boards.csv --write
+```
+
+It queries each board's public API, counts roles in Chennai/India, filters by
+title regex, and prints only the boards that would actually give mom something.
+Much better than adding 50 slugs and finding out later that 48 of them only
+hire in San Francisco.
+
+## Indian job boards, and the one repo worth reading
+
+The best-maintained starting point for Indian job-board automation is
+[`Ashish94312/job-apply-bots`](https://github.com/Ashish94312/job-apply-bots)
+(MIT) — separate Playwright bots for **Instahyre, Cutshort, Hirist, Wellfound
+and LinkedIn**, with per-run/daily caps, `--dry-run`/`--confirm` modes, a
+screenshot when it can't answer a screening question, and an applied-history so
+it never double-applies. It handles the login problem properly: Instahyre and
+Wellfound take email/password, while Cutshort, Hirist and LinkedIn need Google
+sign-in or OTP, so it opens a real Chrome window once for you and reuses that
+session.
+
+Hirist in particular is worth a look — it's India-focused and the bot builds
+search URLs itself (`hirist.tech/search/<keyword>?minexp=..&maxexp=..`).
+
+Practical note: these boards search by *keyword and experience*, not city, so
+you steer location with a "are you based in Chennai?" screening answer plus the
+existing location filter.
+
+### The bridge: `indian_boards.py`
+
+Run both tools rather than merging them — their bots are tested against live
+sites, ours is not, and rewriting them here would be strictly worse. The bridge
+supplies the half they lack: the Chennai filter and a single source of truth for
+screening answers.
+
+```bash
+git clone https://github.com/Ashish94312/job-apply-bots ../job-apply-bots
+
+python indian_boards.py --answers         # screening answers derived from our config
+python indian_boards.py --write-configs   # push keywords + answers into their config.yaml
+python indian_boards.py --status          # what have the bots applied to?
+python indian_boards.py --run hirist --dry-run
+python indian_boards.py --import-applied  # mirror their applications into job_hunt.db
+```
+
+`--import-applied` is the important one: it reads their SQLite history and marks
+those jobs `applied` in our tracker, so the main pipeline never re-suggests or
+re-applies to something a bot already sent. It only mirrors `applied` and
+`already_applied` — `skipped` and `needs_manual` stay out.
 
 ## Finding company slugs
 

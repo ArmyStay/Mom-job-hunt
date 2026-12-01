@@ -1,5 +1,5 @@
 {
-  "_comment": "Edit this file. API keys can also be set via env vars ADZUNA_APP_ID, ADZUNA_APP_KEY, JOOBLE_API_KEY, GEMINI_API_KEY.",
+  "_comment": "Edit this file. Adzuna was removed (needs a credit card). Jooble key goes in jooble_api_key. Gemini key in gemini_api_key.",
   "_comment2": "auto_apply.enabled must be true before --submit does anything. expected_salary stays blank until you set it; the agent never guesses it.",
   "candidate": {
     "name": "Sangeetha Selvam",
@@ -50,8 +50,7 @@
     "india",
     "tamil nadu",
     "work from home",
-    "wfh",
-    "hybrid"
+    "wfh"
   ],
   "excluded_cities": [
     "bangalore",
@@ -71,12 +70,13 @@
   "top_n": 10,
   "tailor_top_n": 5,
   "ollama_url": "http://localhost:11434",
-  "ollama_model_scoring": "qwen3:8b",
-  "ollama_model_tailoring": "qwen3:8b",
+  "ollama_model_scoring": "gemma4:12b",
+  "ollama_model_tailoring": "gemma4:12b",
+  "ollama_num_ctx": 8192,
+  "ollama_temperature": 0.2,
+  "ollama_think": false,
   "use_llm": true,
   "llm_provider": "auto",
-  "adzuna_app_id": "",
-  "adzuna_app_key": "",
   "jooble_api_key": "",
   "gemini_api_key": "",
   "gemini_model": "gemini-2.5-flash",
@@ -111,7 +111,15 @@
   "ats": [
     {
       "type": "greenhouse",
+      "slug": "anthropic"
+    },
+    {
+      "type": "greenhouse",
       "slug": "stripe"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "figma"
     },
     {
       "type": "greenhouse",
@@ -119,35 +127,7 @@
     },
     {
       "type": "greenhouse",
-      "slug": "airbnb"
-    },
-    {
-      "type": "greenhouse",
-      "slug": "coinbase"
-    },
-    {
-      "type": "greenhouse",
-      "slug": "hubspot"
-    },
-    {
-      "type": "greenhouse",
-      "slug": "roblox"
-    },
-    {
-      "type": "greenhouse",
-      "slug": "pinterest"
-    },
-    {
-      "type": "lever",
-      "slug": "netflix"
-    },
-    {
-      "type": "lever",
-      "slug": "wix"
-    },
-    {
-      "type": "ashby",
-      "slug": "anthropic"
+      "slug": "gitlab"
     },
     {
       "type": "ashby",
@@ -155,15 +135,39 @@
     },
     {
       "type": "ashby",
+      "slug": "notion"
+    },
+    {
+      "type": "ashby",
+      "slug": "linear"
+    },
+    {
+      "type": "ashby",
       "slug": "ramp"
     },
     {
-      "type": "smartrecruiters",
-      "slug": "Siemens"
+      "type": "greenhouse",
+      "slug": "appian"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "wpp"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "banyansoftware"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "kaleris"
+    },
+    {
+      "type": "lever",
+      "slug": "paytm"
     },
     {
       "type": "smartrecruiters",
-      "slug": "Bosch"
+      "slug": "Freshworks"
     }
   ],
   "email_digest": {
@@ -191,5 +195,8 @@
     ],
     "expected_salary": "",
     "qa_overrides": {}
-  }
+  },
+  "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more.",
+  "jooble_max_calls_per_run": 2,
+  "source_limits_note": "Jooble free tier is 100 requests/day. One call per query would use all 100 in ~12 runs, so queries are batched (jooble_max_calls_per_run)."
 }
