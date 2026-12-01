@@ -221,6 +221,43 @@ def test_location_filter(agent, Job, cfg):
         ck(f"loc: {name} -> {want}", got == want, f"got {got}")
 
 
+def test_multi_city(agent, Job, cfg):
+    """A role listed in several cities, one of them Chennai, is still open in
+    Chennai — Naukri and LinkedIn list TCS/Tech Mahindra roles that way."""
+    section("Multi-city listings (Chennai among other cities)")
+    cases = [
+        ("Chennai only", 'Chennai', False, True),
+        ("Hyderabad, Pune, Chennai", 'Hyderabad, Pune, Chennai', False, True),
+        ("Noida, Chennai, Bengaluru", 'Noida, Chennai, Bengaluru', False, True),
+        ("Chennai - Hybrid", 'Chennai - Hybrid', False, True),
+        ("Bengaluru only", 'Bengaluru, India', False, False),
+        ("Hyderabad, Pune", 'Hyderabad, Pune', False, False),
+        ("US - Hybrid", 'US - Hybrid', False, False),
+        ("Remote - San Francisco", 'Remote - San Francisco', True, False),
+        ("Bengaluru (Remote)", 'Bengaluru, India (Remote)', True, False),
+        ("Remote, India", 'Remote, India', True, True),
+        ("empty", '', False, False),
+    ]
+    for name, loc, remote, want in cases:
+        got = agent.is_relevant(Job('x', 'Program Manager', 'C', loc, remote, 'u', 'd', 't'), cfg)
+        ck(f"multi: {name} -> {want}", got == want, f"got {got}")
+    ck("chennai_aliases configured", bool(cfg.get("chennai_aliases")))
+
+
+def test_naukri_search_url(ap, cfg):
+    section("Naukri search mode (keyword mode ignored the keyword live)")
+    url = "https://www.naukri.com/program-manager-jobs-in-chennai?k=program%20manager&l=chennai"
+    payload = ap._actor_input("naukri", {"actor": "naukri", "searchUrl": url},
+                              {"apify_result_limit": 50})
+    ck("searchUrl passed through", payload.get("searchUrl") == url)
+    ck("searchUrl mode does not also send keywords", "keywords" not in payload)
+    ck("searchUrl mode keeps the limit", payload.get("limit") == 50)
+
+    kw = ap._actor_input("naukri", {"actor": "naukri", "keywords": "PM",
+                                    "location": "Chennai"}, {"apify_result_limit": 50})
+    ck("keyword mode still works as a fallback", kw.get("keywords") == "PM")
+
+
 def test_jooble(jooble, cfg):
     section("Jooble payload (the literal 'Chennai' bug)")
     sent = []
@@ -266,6 +303,8 @@ def main():
     test_apify_prices(ap)
     test_apify_run_path(ap)
     test_location_filter(job_agent, Job, cfg)
+    test_multi_city(job_agent, Job, cfg)
+    test_naukri_search_url(ap, cfg)
     test_jooble(jooble, cfg)
     test_config(cfg, raw_cfg)
 

@@ -90,8 +90,15 @@ def is_relevant(job, cfg):
     if not loc.strip():
         return False
 
-    # Positive Chennai check first — nothing else can override it.
-    if any(x in loc for x in cfg.get("excluded_cities", [])):
+    # Naukri and LinkedIn frequently list one role across several cities
+    # ("Hyderabad, Pune, Chennai"). Treating any excluded city as fatal threw
+    # those away even though the role is open in Chennai — which is what she
+    # needs. So: a genuinely Chennai-listed role wins over other cities on the
+    # same posting, and exclusion only applies when Chennai is NOT offered.
+    offers_chennai = any(x in loc for x in cfg.get("chennai_aliases", ["chennai"]))
+    has_excluded = any(x in loc for x in cfg.get("excluded_cities", []))
+
+    if has_excluded and not offers_chennai:
         return False
 
     if job.remote or "remote" in loc or "wfh" in loc or "work from home" in loc:

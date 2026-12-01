@@ -88,8 +88,19 @@ def main():
     print("RUNNING ONE NAUKRI SEARCH — 5 results, will cost ~$0.02")
     print("=" * 60)
 
-    query = {"actor": "naukri", "keywords": "Program Manager",
-             "location": "Chennai", "jobAge": "30", "wfhType": ["0", "2", "3"]}
+    # A real Naukri search URL. The keyword-only mode was tested live and
+    # returned a general Chennai feed — the keyword was ignored. A search URL
+    # carries the filters Naukri actually honours.
+    NAUKRI_URL = ("https://www.naukri.com/program-manager-jobs-in-chennai"
+                  "?k=program%20manager&l=chennai&jobAge=30")
+
+    query = {"actor": "naukri", "searchUrl": NAUKRI_URL}
+    if "--keywords" in sys.argv:
+        # Compare modes: this is the variant that failed the first time.
+        query = {"actor": "naukri", "keywords": "Program Manager",
+                 "location": "Chennai", "jobAge": "30", "wfhType": ["0", "2", "3"]}
+        print("MODE: keyword search (the one that returned a general feed)")
+
     test_cfg = dict(cfg)
     test_cfg.update({
         "apify_result_limit": 5,
@@ -119,13 +130,32 @@ def main():
         print(f"    desc    : {len(j.description)} chars")
 
     print("\nChecking these against the Chennai/Remote-India filter:")
+    import re
     import job_agent
     passed = 0
     for j in jobs:
         ok = job_agent.is_relevant(j, cfg)
         passed += ok
-        print(f"  {'PASS  ' if ok else 'reject'} {j.title[:40]:42} {j.location[:30]}")
-    print(f"\n{passed} of {len(jobs)} would reach the digest.")
+        if ok:
+            reason = ""
+        else:
+            tl = (j.title or "").lower()
+            if not any(re.search(p_, tl) for p_ in cfg.get("title_patterns", [])):
+                reason = "<- title not in title_patterns"
+            else:
+                reason = "<- location rejected"
+        print(f"  {'PASS  ' if ok else 'reject'} {j.title[:38]:40} {j.location[:26]:28} {reason}")
+
+    relevance = passed / len(jobs) if jobs else 0
+    print(f"\n{passed} of {len(jobs)} would reach the digest ({relevance:.0%}).")
+    if relevance < 0.4:
+        print("\nThat is low. It means the SEARCH is not returning Program Manager")
+        print("roles, not that the filter is too strict. Check the titles above:")
+        print("  - mostly Supply Planner / Mechanical Engineer / accountant titles")
+        print("    -> Naukri is returning a general city feed; the keyword is ignored")
+        print("  - mostly on-target titles but rejected")
+        print("    -> the filter needs widening instead")
+        print("\nRe-run with --keywords to compare the two search modes.")
     print("\nIf the fields above look right, you are set up. Run:")
     print("  py job_agent.py --dry-run")
     return 0
