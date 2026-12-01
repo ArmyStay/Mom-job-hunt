@@ -136,11 +136,35 @@ def fetch_smartrecruiters(slug):
     return jobs
 
 
+def fetch_workable(account):
+    url = f"https://apply.workable.com/api/v1/accounts/{account}/jobs"
+    r = requests.get(url, headers=HEADERS, timeout=20)
+    r.raise_for_status()
+    jobs = []
+    for j in r.json().get("jobs", []):
+        loc = ((j.get("location") or {}).get("location_str") or "")
+        jobs.append(
+            Job(
+                id=str(j.get("id", "")),
+                title=j.get("title", ""),
+                company=account,
+                location=loc,
+                remote=_is_remote(loc) or j.get("workplace") == "remote",
+                url=j.get("url", ""),
+                description=_strip_html(j.get("description", "")),
+                source="workable",
+                posted_date=j.get("created_at", ""),
+            )
+        )
+    return jobs
+
+
 FETCHERS = {
     "greenhouse": fetch_greenhouse,
     "lever": fetch_lever,
     "ashby": fetch_ashby,
     "smartrecruiters": fetch_smartrecruiters,
+    "workable": fetch_workable,
 }
 
 

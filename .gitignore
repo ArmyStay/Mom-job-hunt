@@ -6,3 +6,4 @@ __pycache__/
 .venv/
 run.log
 config.local.json
+llm_usage.json

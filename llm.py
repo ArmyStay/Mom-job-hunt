@@ -1,11 +1,18 @@
-"""Local LLM via Ollama: job scoring + application tailoring.
+"""LLM layer: Gemini (free tier) primary, Ollama local fallback, keyword last.
 
-If Ollama is not running, keyword_score() is used as a fallback so the
-pipeline still produces a digest. The LLM never invents facts — prompts
-forbid it, and tailored output is meant to be reviewed before sending.
+Provider priority (config "llm_provider": "auto"):
+  1. Gemini — if GEMINI_API_KEY / config key is set (best quality, no setup)
+  2. Ollama — if reachable locally (private, offline-capable)
+  3. Keyword scoring — always works, no LLM needed
+
+Contact details are stripped from the resume before any cloud call
+(see sanitize_resume). The LLM never invents facts — prompts forbid it,
+and tailored output is meant to be reviewed before sending.
 """
 import json
+import os
 import re
+import time
 
 import requests
 
@@ -48,6 +55,78 @@ class OllamaClient:
         return r.json()["message"]["content"]
 
 
+class GeminiClient:
+    """Google Gemini via AI Studio free tier. Same chat() interface."""
+
+    def __init__(self, api_key, model="gemini-2.5-flash"):
+        self.api_key = api_key
+        self.model = model
+
+    def available(self):
+        return bool(self.api_key)
+
+    def chat(self, system, user, json_mode=False):
+        url = (
+            "https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model}:generateContent"
+        )
+        body = {
+            "system_instruction": {"parts": [{"text": system}]},
+            "contents": [{"parts": [{"text": user}]}],
+            "generationConfig": {
+                "temperature": 0.3,
+                "responseMimeType": "application/json" if json_mode else "text/plain",
+            },
+        }
+        headers = {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
+        last_err = None
+        for attempt in range(3):
+            try:
+                r = requests.post(url, headers=headers, json=body, timeout=120)
+                if r.status_code == 429:  # free-tier rate limit — back off
+                    time.sleep(10 * (attempt + 1))
+                    continue
+                r.raise_for_status()
+                data = r.json()
+                return data["candidates"][0]["content"]["parts"][0]["text"]
+            except Exception as e:
+                last_err = e
+                time.sleep(2 * (attempt + 1))
+        raise RuntimeError(f"Gemini request failed: {last_err}")
+
+
+def get_client(cfg):
+    """Return (client, provider_name). client is None if only keyword fallback."""
+    provider = cfg.get("llm_provider", "auto")
+    gemini_key = (
+        cfg.get("gemini_api_key")
+        or os.environ.get("GEMINI_API_KEY", "")
+        or os.environ.get("GOOGLE_API_KEY", "")
+    )
+    if provider in ("auto", "gemini") and gemini_key:
+        return GeminiClient(gemini_key, cfg.get("gemini_model", "gemini-2.5-flash")), "gemini"
+    if provider in ("auto", "ollama"):
+        ollama = OllamaClient(
+            cfg.get("ollama_url", "http://localhost:11434"),
+            cfg.get("ollama_model_scoring", "qwen3:8b"),
+        )
+        if ollama.available():
+            return ollama, "ollama"
+    return None, "keyword"
+
+
+def sanitize_resume(text):
+    """Strip email/phone lines before sending the resume to a cloud LLM."""
+    out = []
+    for line in text.splitlines():
+        if "@" in line and "." in line:  # email
+            continue
+        if "+91" in line or re.search(r"\b\d{10}\b", line):  # phone
+            continue
+        out.append(line)
+    return "\n".join(out)
+
+
 def _parse_json(text):
     text = text.strip()
     text = re.sub(r"^```(?:json)?\s*", "", text)
@@ -88,7 +167,7 @@ def score_job(client, resume_text, job):
 
 
 def keyword_score(resume_text, job, cfg):
-    """Offline fallback when Ollama is unavailable."""
+    """Offline fallback when no LLM is available."""
     text = f"{job.title} {job.description or ''}".lower()
     resume_l = resume_text.lower()
     hits = [s for s in SKILL_KEYWORDS if s in text and s in resume_l]
@@ -116,13 +195,18 @@ def keyword_score(resume_text, job, cfg):
         "fit_reasons": [
             f"Keyword overlap: {', '.join(hits[:8])}" if hits else "Limited keyword overlap"
         ],
-        "gaps": ["Keyword scoring only — start Ollama for a proper read of the JD"],
+        "gaps": ["Keyword scoring only — add a Gemini key or Ollama for a proper read of the JD"],
         "recommendation": "maybe" if score >= 60 else "skip",
     }
 
 
 TAILOR_SYSTEM = """You are a career assistant writing application materials. Use ONLY facts from the resume. Never invent metrics, employers, dates, or skills.
-Return ONLY a JSON object: {"cover_letter": "<150-200 words, first person, specific to this job>", "resume_tweaks": "<3-5 bullet points rephrasing existing experience to mirror the job description keywords>", "outreach_note": "<2-3 line LinkedIn message to a recruiter at this company>"}"""
+Return ONLY a JSON object:
+{"cover_letter": "<150-200 words, first person, specific to this job>",
+"resume_tweaks": "<3-5 bullet points rephrasing existing experience to mirror the job description keywords>",
+"tailored_resume": "<complete tailored resume text: same facts as the resume, with a tailored summary and bullet emphasis for this job. Do not add any experience, skill, or metric that is not in the resume.>",
+"interview_prep": "<likely interview questions for this role, plus talking points and STAR examples drawn only from the resume>",
+"outreach_note": "<2-3 line LinkedIn message to a recruiter at this company>"}"""
 
 
 def tailor_job(client, resume_text, job):

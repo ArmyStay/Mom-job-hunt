@@ -1,5 +1,5 @@
 {
-  "_comment": "Edit this file. API keys can also be set via env vars ADZUNA_APP_ID, ADZUNA_APP_KEY, JOOBLE_API_KEY.",
+  "_comment": "Edit this file. API keys can also be set via env vars ADZUNA_APP_ID, ADZUNA_APP_KEY, JOOBLE_API_KEY, GEMINI_API_KEY.",
   "candidate": {
     "name": "Sangeetha Selvam",
     "email": "sangeet05@yahoo.com",
@@ -44,9 +44,20 @@
   "ollama_model_scoring": "qwen3:8b",
   "ollama_model_tailoring": "qwen3:8b",
   "use_llm": true,
-  "adzuna_app_id": "",
-  "adzuna_app_key": "",
-  "jooble_api_key": "",
+  "llm_provider": "auto",
+  "gemini_api_key": "",
+  "gemini_model": "gemini-2.5-flash",
+  "llm_delay_seconds": 1.5,
+  "max_llm_calls_per_day": 60,
+  "watchlist": [
+    "citi", "jpmorgan", "goldman", "morgan stanley", "bank of america",
+    "barclays", "standard chartered", "hsbc", "wells fargo", "american express",
+    "fidelity", "state street", "bny", "northern trust", "wipro", "infosys",
+    "tcs", "cognizant", "accenture", "capgemini", "dxc"
+  ],
+  "pages": {
+    "enabled": false
+  },
   "ats": [
     {"type": "greenhouse", "slug": "stripe"},
     {"type": "greenhouse", "slug": "databricks"},
@@ -65,10 +76,11 @@
   ],
   "email_digest": {
     "enabled": false,
+    "weekday": "monday",
     "smtp_host": "smtp.gmail.com",
     "smtp_port": 587,
     "username": "",
     "password": "",
-    "to": ""
+    "to": "sangeet05@yahoo.com"
   }
 }

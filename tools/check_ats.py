@@ -16,6 +16,7 @@ ENDPOINTS = {
     "lever": "https://api.lever.co/v0/postings/{}?mode=json",
     "ashby": "https://api.ashbyhq.com/posting-api/job-board/{}",
     "smartrecruiters": "https://api.smartrecruiters.com/v1/companies/{}/postings?limit=1",
+    "workable": "https://apply.workable.com/api/v1/accounts/{}/jobs",
 }
 
 

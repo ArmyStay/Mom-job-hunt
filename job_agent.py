@@ -2,39 +2,51 @@
 """
 Daily job-match agent for Sangeetha Selvam (Chennai / Remote-India only).
 
-Pipeline: fetch -> filter (title + Chennai/Remote) -> dedupe -> score
-(local Ollama LLM, keyword fallback) -> tailor materials -> digest +
-apply packets -> tracker.
+Pipeline: fetch -> filter (title + Chennai/Remote) -> cross-source dedupe ->
+seen-db dedupe -> score (Gemini -> Ollama -> keyword, throttled + capped) ->
+watchlist boost -> tailor (cover letter, tailored resume, interview prep,
+outreach note) -> digest + apply packets -> tracker -> Pages publish ->
+weekly email (on configured weekday only).
 
 It NEVER applies on her behalf. For each shortlisted job it prepares a
-packet (tailored cover letter, resume tweaks, pre-filled form answers,
-checklist) so applying takes ~30 seconds of human clicking. This is
-deliberate: LinkedIn/Indeed/Naukri ban automated applying, and VP-level
-roles need a tailored application anyway.
+packet so applying takes ~30 seconds of human clicking. This is deliberate:
+LinkedIn/Indeed/Naukri ban automated applying, and VP-level roles need a
+tailored application anyway.
 
 Usage:
   python job_agent.py            # full run
   python job_agent.py --dry-run  # fetch + filter only
-  python job_agent.py --no-llm   # keyword scoring even if Ollama is up
+  python job_agent.py --no-llm   # keyword scoring even if an LLM is available
   python job_agent.py --open     # open top apply links in the browser
 """
 import argparse
 import json
 import os
 import re
-import smtplib
+import subprocess
 import sys
+import time
 import webbrowser
-from datetime import date
-from email.message import EmailMessage
+from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).parent
 sys.path.insert(0, str(ROOT))
 
+import notify
+import pages
 import tracker
-from llm import OllamaClient, keyword_score, score_job, tailor_job
+from llm import OllamaClient, get_client, keyword_score, sanitize_resume, score_job, tailor_job
 from sources import adzuna, ats, jooble, remote
+
+# Direct employer feeds win over aggregators when the same job appears twice.
+SOURCE_PRIORITY = {
+    "greenhouse": 0, "lever": 0, "ashby": 0, "smartrecruiters": 0, "workable": 0,
+    "adzuna": 1, "jooble": 1,
+    "remotive": 2, "jobicy": 2, "arbeitnow": 2, "remoteok": 2,
+}
+
+USAGE_FILE = ROOT / "llm_usage.json"
 
 
 def log(msg):
@@ -48,6 +60,8 @@ def load_config():
         ("ADZUNA_APP_ID", "adzuna_app_id"),
         ("ADZUNA_APP_KEY", "adzuna_app_key"),
         ("JOOBLE_API_KEY", "jooble_api_key"),
+        ("GEMINI_API_KEY", "gemini_api_key"),
+        ("GOOGLE_API_KEY", "gemini_api_key"),
     ]:
         if os.environ.get(env):
             cfg[key] = os.environ[env]
@@ -70,6 +84,50 @@ def is_relevant(job, cfg):
     if not loc.strip():
         return True  # unknown location — let scoring decide
     return False
+
+
+def dedupe_jobs(jobs):
+    """Same job on Adzuna + ATS should only appear once (ATS version wins)."""
+    jobs = sorted(jobs, key=lambda j: SOURCE_PRIORITY.get(j.source, 3))
+    seen, out = set(), []
+    for j in jobs:
+        key = (
+            re.sub(r"\s+", " ", (j.title or "").lower().strip()),
+            re.sub(r"\s+", " ", (j.company or "").lower().strip()),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        out.append(j)
+    return out
+
+
+def apply_watchlist(info, job, cfg):
+    """+10 for target companies (banks/GCCs in Chennai). Edit in config.json."""
+    wl = [w.lower() for w in cfg.get("watchlist", [])]
+    if wl and any(w in (job.company or "").lower() for w in wl):
+        info["score"] = min(100, info.get("score", 0) + 10)
+        info["fit_reasons"] = list(info.get("fit_reasons", [])) + ["Watchlist company"]
+    return info
+
+
+def followup_reminders():
+    """Applied 7+ days ago with no status change — nudge to follow up."""
+    cutoff = (date.today() - timedelta(days=7)).isoformat()
+    rows = tracker.list_tracked("applied")
+    return [r for r in rows if r["applied_date"] and r["applied_date"] < cutoff]
+
+
+def load_llm_usage():
+    try:
+        return json.loads(USAGE_FILE.read_text())
+    except Exception:
+        return {}
+
+
+def note_llm_call(usage, today):
+    usage[today] = usage.get(today, 0) + 1
+    USAGE_FILE.write_text(json.dumps(usage))
 
 
 def slugify(s):
@@ -103,6 +161,20 @@ def build_answers(cfg):
     }
 
 
+def build_followup_email(job):
+    return (
+        f"Subject: Following up — {job.title} application\n\n"
+        "Dear Hiring Manager,\n\n"
+        f"I applied for the {job.title} role at {job.company} recently and wanted "
+        "to reiterate my interest. With 22 years in program/delivery management, "
+        "including Flexcube core banking implementations across Singapore, Brunei, "
+        "Malaysia and Indonesia, I believe I can contribute immediately to your "
+        "team in Chennai.\n\n"
+        "Happy to discuss further at your convenience.\n\n"
+        "Best regards,\nSangeetha Selvam\n+91 9884157840 | sangeet05@yahoo.com\n"
+    )
+
+
 def write_packet(job, score_info, tailored, cfg, today):
     pdir = ROOT / "packets" / f"{today}_{slugify(job.company)}_{slugify(job.title)}"
     pdir.mkdir(parents=True, exist_ok=True)
@@ -128,23 +200,31 @@ def write_packet(job, score_info, tailored, cfg, today):
     (pdir / "resume_tweaks.txt").write_text(
         tailored.get("resume_tweaks", "") if tailored else "LLM unavailable.\n"
     )
+    (pdir / "tailored_resume.txt").write_text(
+        tailored.get("tailored_resume", "") if tailored else "LLM unavailable.\n"
+    )
+    (pdir / "interview_prep.txt").write_text(
+        tailored.get("interview_prep", "") if tailored else "LLM unavailable.\n"
+    )
     (pdir / "outreach_note.txt").write_text(
         tailored.get("outreach_note", "") if tailored else ""
     )
+    (pdir / "followup_email.txt").write_text(build_followup_email(job))
     (pdir / "answers.json").write_text(json.dumps(build_answers(cfg), indent=2))
     (pdir / "checklist.md").write_text(
         f"# Apply checklist — {job.title} @ {job.company}\n\n"
         f"1. Open: {job.url}\n"
-        "2. Upload tailored resume (apply resume_tweaks.txt to resume.pdf first).\n"
+        "2. Upload tailored resume (tailored_resume.txt — review before using).\n"
         "3. Paste answers from answers.json (paste_ready block).\n"
         "4. Fill expected salary yourself — do not let any tool guess it.\n"
         "5. Click Submit.\n"
         "6. Mark it: `python tracker.py status <ID> applied` (ID is in the digest).\n"
+        "7. If no reply in 7 days, send followup_email.txt.\n"
     )
     return pdir
 
 
-def write_digest(top, today, total_new, cfg):
+def write_digest(top, today, total_new, cfg, followups):
     lines = [
         f"# Job digest — {today}",
         "",
@@ -157,12 +237,21 @@ def write_digest(top, today, total_new, cfg):
             f"## {i}. {job.title} — {job.company}",
             f"- **Score:** {info.get('score')}/100 ({info.get('recommendation', '')})",
             f"- **Location:** {job.location or 'Not stated'} | **Source:** {job.source}",
+        ]
+        if job.salary:
+            lines.append(f"- **Salary:** {job.salary}")
+        lines += [
             f"- **Apply:** {job.url}",
             f"- **Why:** {'; '.join(info.get('fit_reasons', []))}",
             f"- **Gaps:** {'; '.join(info.get('gaps', []))}",
             f"- **Packet:** `{pdir.relative_to(ROOT)}/` | **Tracker ID:** {tid}",
             "",
         ]
+    if followups:
+        lines += ["## Follow up", ""]
+        for r in followups:
+            lines.append(f"- #{r['id']} {r['title']} @ {r['company']} (applied {r['applied_date']})")
+        lines.append("")
     lines += [
         "---",
         "Sources: Adzuna, Jooble, employer ATS feeds, Remotive "
@@ -176,20 +265,42 @@ def write_digest(top, today, total_new, cfg):
     return dpath
 
 
-def send_email(dpath, cfg):
-    em = cfg.get("email_digest", {})
-    if not em.get("enabled"):
+def build_weekly_summary(cfg):
+    since = (date.today() - timedelta(days=7)).isoformat()
+    rows = [
+        r for r in tracker.list_tracked()
+        if (r["created"] or "")[:10] >= since and r["score"] >= cfg.get("min_score", 60)
+    ]
+    rows.sort(key=lambda r: r["score"], reverse=True)
+    lines = [
+        f"Weekly job summary — {date.today().isoformat()}",
+        "",
+        f"{len(rows)} matches this week (score >= {cfg.get('min_score', 60)}).",
+        "",
+    ]
+    for i, r in enumerate(rows[:10], 1):
+        lines += [f"{i}. {r['title']} @ {r['company']} — {r['score']}/100", r["url"], ""]
+    followups = followup_reminders()
+    if followups:
+        lines.append(f"Follow up ({len(followups)}):")
+        for r in followups:
+            lines.append(f"- {r['title']} @ {r['company']} (applied {r['applied_date']})")
+        lines.append("")
+    lines.append("Full details + apply packets on the laptop. Latest digest also on the Pages link.")
+    return "\n".join(lines)
+
+
+def publish_pages(digest_path, today, cfg):
+    if not cfg.get("pages", {}).get("enabled"):
         return
-    msg = EmailMessage()
-    msg["Subject"] = f"Job digest — {dpath.stem}"
-    msg["From"] = em.get("username", "")
-    msg["To"] = em.get("to", "")
-    msg.set_content(dpath.read_text())
-    with smtplib.SMTP(em.get("smtp_host", "smtp.gmail.com"), int(em.get("smtp_port", 587))) as s:
-        s.starttls()
-        s.login(em.get("username", ""), em.get("password", ""))
-        s.send_message(msg)
-    log("Email digest sent.")
+    pages.publish(digest_path, today, ROOT)
+    try:
+        subprocess.run(["git", "add", "docs"], cwd=ROOT, check=True, capture_output=True)
+        subprocess.run(["git", "commit", "-m", f"digest {today}"], cwd=ROOT, check=True, capture_output=True)
+        subprocess.run(["git", "push", "origin", "HEAD"], cwd=ROOT, check=True, capture_output=True)
+        log("Pages published.")
+    except subprocess.CalledProcessError as e:
+        log(f"[warn] Pages publish failed: {e.stderr.decode()[:300]}")
 
 
 def main():
@@ -201,6 +312,7 @@ def main():
 
     cfg = load_config()
     resume_text = (ROOT / "resume.txt").read_text()
+    llm_resume = sanitize_resume(resume_text)  # no phone/email to cloud LLMs
     today = date.today().isoformat()
     tracker.init_db()
 
@@ -218,11 +330,11 @@ def main():
             log(f"[warn] source {name} failed: {e}")
     log(f"Fetched {len(raw)} raw listings.")
 
-    # 2. Filter
-    relevant = [j for j in raw if is_relevant(j, cfg)]
-    log(f"{len(relevant)} passed title/location filter.")
+    # 2. Filter + cross-source dedupe
+    relevant = dedupe_jobs([j for j in raw if is_relevant(j, cfg)])
+    log(f"{len(relevant)} passed title/location filter (after dedupe).")
 
-    # 3. Dedupe
+    # 3. Seen-db dedupe
     new_jobs = [j for j in relevant if not tracker.is_seen(j.dedupe_key)]
     log(f"{len(new_jobs)} are new (not seen before).")
 
@@ -231,37 +343,41 @@ def main():
             print(f"  - {j.title} @ {j.company} ({j.location}) [{j.source}]")
         return
 
-    # 4. Score
-    use_llm = cfg.get("use_llm", True) and not args.no_llm
-    client = OllamaClient(
-        cfg.get("ollama_url", "http://localhost:11434"),
-        cfg.get("ollama_model_scoring", "qwen3:8b"),
-    )
-    llm_up = use_llm and client.available()
-    if use_llm and not llm_up:
-        log(
-            "[warn] Ollama not reachable — falling back to keyword scoring. "
-            "Start Ollama and pull the model for better ranking."
-        )
-    tailor_client = (
-        OllamaClient(
+    # 4. Score (Gemini -> Ollama -> keyword), throttled + daily-capped so
+    #    free-tier rate limits can't bite; falls back to keyword when capped.
+    if args.no_llm:
+        score_client, provider = None, "keyword"
+    else:
+        score_client, provider = get_client(cfg)
+    log(f"Scoring provider: {provider}")
+    if provider == "ollama" and cfg.get("ollama_model_tailoring"):
+        tailor_client = OllamaClient(
             cfg.get("ollama_url", "http://localhost:11434"),
-            cfg.get("ollama_model_tailoring", "qwen3:8b"),
+            cfg["ollama_model_tailoring"],
         )
-        if llm_up
-        else None
-    )
+    else:
+        tailor_client = score_client
+
+    usage = load_llm_usage()
+    max_calls = cfg.get("max_llm_calls_per_day", 60)
+    delay = cfg.get("llm_delay_seconds", 1.5)
+
+    def can_call(client):
+        return client is not None and usage.get(today, 0) < max_calls
 
     scored = []
     for j in new_jobs:
-        if llm_up:
+        if can_call(score_client):
             try:
-                info = score_job(client, resume_text, j)
+                info = score_job(score_client, llm_resume, j)
+                note_llm_call(usage, today)
+                time.sleep(delay)
             except Exception as e:
                 log(f"[warn] LLM scoring failed for {j.title}: {e} — using keyword score")
                 info = keyword_score(resume_text, j, cfg)
         else:
             info = keyword_score(resume_text, j, cfg)
+        info = apply_watchlist(info, j, cfg)
         scored.append((j, info))
         tracker.mark_seen(j.dedupe_key, j, info.get("score", 0))
 
@@ -275,22 +391,34 @@ def main():
     digest_rows = []
     for rank, (job, info) in enumerate(top, 1):
         tailored = None
-        if tailor_client and rank <= cfg.get("tailor_top_n", 5):
+        if can_call(tailor_client) and rank <= cfg.get("tailor_top_n", 5):
             try:
-                tailored = tailor_job(tailor_client, resume_text, job)
+                tailored = tailor_job(tailor_client, llm_resume, job)
+                note_llm_call(usage, today)
+                time.sleep(delay)
             except Exception as e:
                 log(f"[warn] tailoring failed for {job.title}: {e}")
         pdir = write_packet(job, info, tailored, cfg, today)
         tid = tracker.add_tracked(job, info.get("score", 0), str(pdir.relative_to(ROOT)))
         digest_rows.append((job, info, tid, pdir))
 
-    # 6. Digest (+ optional email)
-    dpath = write_digest(digest_rows, today, len(new_jobs), cfg)
+    # 6. Digest + Pages publish + weekly email (weekday only)
+    followups = followup_reminders()
+    dpath = write_digest(digest_rows, today, len(new_jobs), cfg, followups)
     log(f"Digest written: {dpath}")
     try:
-        send_email(dpath, cfg)
+        publish_pages(dpath, today, cfg)
     except Exception as e:
-        log(f"[warn] email digest failed: {e}")
+        log(f"[warn] pages publish failed: {e}")
+
+    em = cfg.get("email_digest", {})
+    if em.get("enabled") and date.today().strftime("%A").lower() == em.get("weekday", "monday").lower():
+        try:
+            notify.send_email(f"Weekly job summary — {today}", build_weekly_summary(cfg), cfg)
+        except Exception as e:
+            log(f"[warn] weekly email failed: {e}")
+    elif em.get("enabled"):
+        log(f"Email skipped (weekly digest sends on {em.get('weekday', 'monday')}).")
 
     if args.open:
         for job, *_ in digest_rows[:5]:
