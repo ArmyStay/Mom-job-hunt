@@ -198,5 +198,6 @@
   },
   "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more.",
   "jooble_max_calls_per_run": 2,
-  "source_limits_note": "Jooble free tier is 100 requests/day. One call per query would use all 100 in ~12 runs, so queries are batched (jooble_max_calls_per_run)."
+  "source_limits_note": "Jooble free tier is 100 requests/day. One call per query would use all 100 in ~12 runs, so queries are batched (jooble_max_calls_per_run).",
+  "_secrets_note": "Do NOT put API keys in this file - it is committed to a public repo. Put them in config.local.json (gitignored) instead. Run `python settings.py` to check."
 }

@@ -142,7 +142,8 @@ def main():
     ap.add_argument("-o", "--out", default=None)
     ap.add_argument("--source", action="store_true", help="use resume.txt, ignore LLM text")
     args = ap.parse_args()
-    cfg = json.loads((ROOT / "config.json").read_text())
+    import settings
+    cfg = settings.load(ROOT)
     path = from_packet(args.packet, cfg, args.out, args.source)
     print(f"Wrote {path} ({path.stat().st_size} bytes, {date.today().isoformat()})")
 

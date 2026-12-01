@@ -927,7 +927,8 @@ def main():
     ap.add_argument("--pause", action="store_true", help="keep browser open until Enter")
     args = ap.parse_args()
 
-    cfg = json.loads((ROOT / "config.json").read_text())
+    import settings
+    cfg = settings.load(ROOT)
 
     if args.list:
         list_table(cfg)

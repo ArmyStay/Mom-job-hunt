@@ -266,7 +266,8 @@ def main():
                     help="extra args for their runner, after --")
     args = ap.parse_args()
 
-    cfg = json.loads((ROOT / "config.json").read_text())
+    import settings
+    cfg = settings.load(ROOT)
     bots = find_bots_dir(args.bots_dir)
 
     if args.answers:

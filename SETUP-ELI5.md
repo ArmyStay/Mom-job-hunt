@@ -85,39 +85,74 @@ skip to Step 15 — there's a fully-offline option.
 
 ---
 
-## Step 5 — Get two free job-board keys
+## Step 5 — Optional: get a Jooble key (more jobs)
 
-**Adzuna** (best source for India jobs):
-1. https://developer.adzuna.com → sign up (instant, no card)
-2. You get an **App ID** and an **App Key**. Copy both.
+Adzuna is **not** used by this program. It now requires a credit card before
+it will serve more than a 25-call trial, so it is switched off. Ignore any
+older guide that tells you to sign up there.
 
-**Jooble** (extra coverage):
+**Jooble** (optional, extra coverage):
 1. https://jooble.org/api/about → fill the short form
-2. The key arrives by email. Might take an hour.
+2. The key arrives by email (may take an hour)
 
-You can skip Jooble for now and add it later. The program just uses fewer
-sources.
+**Important — the limit:** the free tier is **100 requests per day**. The
+program batches its searches into 2 calls per run, so a daily run uses ~60 a
+month. You have plenty of room, but don't run it in a tight loop.
+
+You can skip Jooble entirely. The program simply uses fewer sources — the
+company job boards and the remote boards still work.
 
 ---
 
-## Step 6 — Put the keys into the config file
+## Step 6 — Put the keys in the right file (this part matters)
 
-Open `config.json` in any text editor (Notepad is fine).
+**Do not put keys in `config.json`.** That file is uploaded to GitHub. Anyone
+can read it, and once a key is pushed it stays in the history even if you
+delete it later. Keys go in a second file that is never uploaded:
 
-Find these lines and paste your keys **between the quotes**:
+Create a file called **`config.local.json`** next to `config.json` and put this
+in it:
 
 ```json
-"adzuna_app_id": "paste-here",
-"adzuna_app_key": "paste-here",
-"jooble_api_key": "",
-"gemini_api_key": "paste-here",
+{
+  "gemini_api_key": "paste-here",
+  "jooble_api_key": "paste-here"
+}
 ```
 
-Save the file.
+Only include the keys you actually have. Save it.
 
-**Careful:** keep the quotes and the comma at the end. A missing comma makes
-the whole file unreadable. If the program later says "Expecting ',' delimiter",
-that's what happened.
+**Why this file:** `config.local.json` is listed in `.gitignore`, which tells
+git to pretend it doesn't exist. It never leaves your laptop.
+
+**Check it worked:**
+
+```powershell
+python settings.py
+```
+
+You should see:
+
+```
+  gemini_api_key       set                        config.local.json
+  jooble_api_key       set                        config.local.json
+config.local.json gitignored: yes
+```
+
+If you see **`config.json — MOVE THIS OUT`**, a key is in the wrong file. Move
+it to `config.local.json` and blank it in `config.json`.
+
+**There is a safety net:** a commit hook blocks any commit containing a real
+key. If you ever try, it stops and tells you which file. Install it once per
+clone:
+
+```powershell
+python tools/install_hooks.py
+```
+
+**Careful with the JSON:** keep the quotes and the commas. No trailing comma
+after the last entry. If the program says "Expecting ',' delimiter" or
+"not valid JSON", that's the cause.
 
 ---
 
@@ -150,7 +185,7 @@ python job_agent.py --dry-run
 You'll see lines like:
 
 ```
-[adzuna] fetched 42 raw listings
+[jooble] fetched 42 raw listings (2 API call(s))
 Fetched 180 raw listings.
 31 passed title/location filter (after dedupe).
 27 are new (not seen before).
@@ -161,7 +196,7 @@ That's a list of jobs it found. It hasn't called the AI yet, hasn't written
 anything. Just proving the plumbing works.
 
 **If it breaks:**
-- `skipped: no API keys` → Step 6, the Adzuna keys aren't in the right place.
+- `[jooble] skipped: no API key` → Step 6, the key isn't in `config.local.json`.
 - `ModuleNotFoundError: requests` → Step 3.
 - Nothing found, no errors → your filters may be too narrow. That's Step 11.
 
@@ -420,8 +455,8 @@ Model sizes to know:
 - [ ] Python 3.10+ installed (PATH ticked on Windows)
 - [ ] `pip install requests reportlab`
 - [ ] Gemini key from aistudio.google.com/apikey
-- [ ] Adzuna keys from developer.adzuna.com
-- [ ] All keys pasted into `config.json`
+- [ ] Keys put in `config.local.json` (NOT `config.json`)
+- [ ] `python tools/install_hooks.py` run once
 - [ ] `resume.pdf` date fixed: Present → 2024
 - [ ] `python job_agent.py --dry-run` lists jobs
 - [ ] `python job_agent.py` writes a digest + packets
@@ -438,7 +473,7 @@ Model sizes to know:
 
 | What you see | What it means | Fix |
 |---|---|---|
-| `skipped: no API keys` | Adzuna keys not loaded | Step 6 — check quotes and commas |
+| `[jooble] skipped: no API key` | Jooble key not found | Step 6 — check `config.local.json` and its commas |
 | `ModuleNotFoundError` | A library is missing | `pip install <the name in the error>` |
 | `Expecting ',' delimiter` | Broken `config.json` | A missing comma; paste it into jsonlint.com |
 | Only `[warn] source X failed` | One job board is down | Ignore — the others still work |

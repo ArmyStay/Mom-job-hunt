@@ -14,6 +14,13 @@ fetch (Adzuna, Jooble, ATS feeds, remote boards)
   -> tracker (job_hunt.db) + GitHub Pages (docs/) + weekly email
 ```
 
+## Secrets
+
+Never put API keys in `config.json` — it is tracked in a public repo and
+history is permanent. Keys go in `config.local.json` (gitignored) or env vars.
+`python settings.py` prints the source of every key; `tools/check_secrets.py`
+blocks committing one.
+
 ## Applying: what is automated, and what stays human
 
 The old README said "full auto-apply was rejected". That was half right. The
@@ -218,7 +225,20 @@ salary entry are painful on a phone, and the packets live there.
    - Jooble: https://jooble.org/api/about (emailed key, **100 requests/day**)
    - Adzuna is **not used**: it requires a credit card beyond a 25-call trial.
      `sources/adzuna.py` is kept as documentation in case that changes.
-   Paste it into `config.json` (`jooble_api_key`) or the `JOOBLE_API_KEY` env var.
+   Paste it into **`config.local.json`**, not `config.json`:
+
+   ```json
+   { "jooble_api_key": "...", "gemini_api_key": "..." }
+   ```
+
+   `config.local.json` is gitignored. `config.json` is committed, so keys in it
+   would be published permanently. Env vars also work
+   (`JOOBLE_API_KEY`, `GEMINI_API_KEY`) and take precedence.
+
+   Loading order is `config.json` < `config.local.json` < environment, handled
+   by `settings.py`. Run `python settings.py` to see where each key comes from.
+   `python tools/install_hooks.py` installs a pre-commit hook that blocks any
+   commit containing a real key.
 
    Because of the 100/day cap, Jooble queries are **batched** — one call per
    `jooble_max_calls_per_run` (default 2) instead of one per query. Eight
