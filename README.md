@@ -201,6 +201,68 @@ only sends on the configured weekday. The LLM must be reachable (Gemini
 needs internet; Ollama must be running — it autostarts after install on
 Windows/macOS; on Linux: `systemctl enable --now ollama`).
 
+## Where the real Chennai roles actually are
+
+Worth knowing before you spend a weekend adding companies. I classified every
+career URL in a public Chennai company directory (170+ employers, 519 links):
+
+| Platform | Links | Usable by this tool? |
+|---|---|---|
+| Company's own careers page | 247 | No — scrape only |
+| LinkedIn | 184 | No — ToS |
+| Workday | 28 | No — account + email OTP per company |
+| Taleo / Oracle | 9 | No |
+| **Greenhouse** | **7** | **Yes** |
+| SmartRecruiters | 2 | Yes |
+| Lever | 1 | Yes |
+| Jobvite, Amazon, Eightfold, iCIMS | 9 | No |
+
+**Only ~2% of Chennai employers expose a free job API.** The big banks and IT
+majors run Workday or their own portals. So a "50 ATS employers" list will not
+fill up with Chennai jobs no matter how long it is — the coverage simply isn't
+there on those platforms.
+
+That's why `config.json` ships with 9 *verified* Chennai boards instead of 50
+guessed ones, and why the Indian job boards below matter more than ATS feeds
+for local volume.
+
+### Check any list before trusting it
+
+```bash
+# saved CSV from a public board list (columns: company,ats,slug)
+python tools/pick_boards.py --csv boards.csv
+
+# what are the boards already in config.json actually posting?
+python tools/pick_boards.py --config
+
+# add whatever qualifies straight into config.json
+python tools/pick_boards.py --csv boards.csv --write
+```
+
+It queries each board's public API, counts roles in Chennai/India, filters by
+title regex, and prints only the boards that would actually give mom something.
+Much better than adding 50 slugs and finding out later that 48 of them only
+hire in San Francisco.
+
+## Indian job boards, and the one repo worth reading
+
+The best-maintained starting point for Indian job-board automation is
+[`Ashish94312/job-apply-bots`](https://github.com/Ashish94312/job-apply-bots)
+(MIT) — separate Playwright bots for **Instahyre, Cutshort, Hirist, Wellfound
+and LinkedIn**, with per-run/daily caps, `--dry-run`/`--confirm` modes, a
+screenshot when it can't answer a screening question, and an applied-history so
+it never double-applies. It handles the login problem properly: Instahyre and
+Wellfound take email/password, while Cutshort, Hirist and LinkedIn need Google
+sign-in or OTP, so it opens a real Chrome window once for you and reuses that
+session.
+
+Hirist in particular is worth a look — it's India-focused and the bot builds
+search URLs itself (`hirist.tech/search/<keyword>?minexp=..&maxexp=..`).
+
+Practical note: these boards search by *keyword and experience*, not city, so
+you steer location with a "are you based in Chennai?" screening answer plus the
+existing location filter.
+
 ## Finding company slugs
 
 Open a company's careers page and read the URL:

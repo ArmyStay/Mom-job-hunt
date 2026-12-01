@@ -1,5 +1,5 @@
 {
-  "_comment": "Edit this file. API keys can also be set via env vars ADZUNA_APP_ID, ADZUNA_APP_KEY, JOOBLE_API_KEY, GEMINI_API_KEY.",
+  "_comment": "Edit this file. Adzuna is disabled (needs a credit card); Jooble key goes in jooble_api_key or the JOOBLE_API_KEY env var. Gemini key in gemini_api_key or GEMINI_API_KEY.",
   "_comment2": "auto_apply.enabled must be true before --submit does anything. expected_salary stays blank until you set it; the agent never guesses it.",
   "candidate": {
     "name": "Sangeetha Selvam",
@@ -111,59 +111,39 @@
   "ats": [
     {
       "type": "greenhouse",
-      "slug": "stripe"
+      "slug": "appian"
     },
     {
       "type": "greenhouse",
-      "slug": "databricks"
+      "slug": "arcadiacareers"
     },
     {
       "type": "greenhouse",
-      "slug": "airbnb"
+      "slug": "banyansoftware"
     },
     {
       "type": "greenhouse",
-      "slug": "coinbase"
+      "slug": "kaleris"
     },
     {
       "type": "greenhouse",
-      "slug": "hubspot"
+      "slug": "prove"
     },
     {
       "type": "greenhouse",
-      "slug": "roblox"
+      "slug": "sagent"
     },
     {
       "type": "greenhouse",
-      "slug": "pinterest"
+      "slug": "wpp"
     },
     {
       "type": "lever",
-      "slug": "netflix"
-    },
-    {
-      "type": "lever",
-      "slug": "wix"
-    },
-    {
-      "type": "ashby",
-      "slug": "anthropic"
-    },
-    {
-      "type": "ashby",
-      "slug": "openai"
-    },
-    {
-      "type": "ashby",
-      "slug": "ramp"
+      "slug": "paytm"
     },
     {
       "type": "smartrecruiters",
-      "slug": "Siemens"
-    },
-    {
-      "type": "smartrecruiters",
-      "slug": "Bosch"
+      "slug": "Freshworks"
     }
   ],
   "email_digest": {
@@ -191,5 +171,6 @@
     ],
     "expected_salary": "",
     "qa_overrides": {}
-  }
+  },
+  "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more."
 }
