@@ -14,6 +14,51 @@ fetch (Adzuna, Jooble, ATS feeds, remote boards)
   -> tracker (job_hunt.db) + GitHub Pages (docs/) + weekly email
 ```
 
+
+## Indian companies: what is reachable and what is not
+
+The Indian IT-services giants are **not on Greenhouse, Lever, Ashby or
+Workable**. This was established by probing 93 tokens across TCS, Infosys,
+Wipro, HCLTech, LTIMindtree, Tech Mahindra, Mphasis, Persistent, Coforge,
+Zensar, Hexaware and the rest:
+
+| Company | Where they actually hire |
+|---|---|
+| TCS | `ibegin.tcs.com` — custom portal (their Greenhouse board is **UK-only**) |
+| Infosys | `career.infosys.com` — custom portal |
+| Wipro | `careers.wipro.com` — custom portal |
+| HCLTech | Workday — needs browser automation |
+| LTIMindtree | SuccessFactors / custom |
+| Cognizant, Accenture, Capgemini, Genpact | custom portals |
+| Zoho | `careers.zohocorp.com` — custom portal |
+
+None of these expose a free public job API, so **no amount of ATS-board work
+will ever surface them**. They are recorded in `data/portal_only.csv` so the
+gap is tracked rather than quietly forgotten. They can only be reached through
+Jooble keyword search or a browser bot.
+
+### What *is* reachable
+
+`data/indian_boards.csv` holds 57 Indian companies that do publish a public
+board. 14 of them are **headquartered in Chennai**:
+
+```
+Freshworks  Chargebee  Uniphore  Mad Street Den  Tiger Analytics
+LatentView Analytics  Yubi  CredAvenue  Facilio  Paperflite
+Agnikul Cosmos  Waycool  Crayon Data  Intellect Design Arena
+```
+
+Load them:
+
+```bash
+python tools/add_indian_boards.py --chennai            # preview
+python tools/add_indian_boards.py --chennai --write    # add to config.json
+python tools/add_indian_boards.py --write              # all 57
+```
+
+Each board is reachability-checked before it is written. Slugs come from
+`career-ops-india`'s curated 150-company list.
+
 ## Secrets
 
 Never put API keys in `config.json` — it is tracked in a public repo and

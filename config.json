@@ -21,6 +21,10 @@
     "Delivery Head Chennai",
     "VP Program Manager Chennai",
     "Project Manager Banking Chennai",
+    "TCS Program Manager Chennai",
+    "Infosys Delivery Manager Chennai",
+    "LTIMindtree Project Manager Chennai",
+    "HCL Program Manager Chennai",
     "Program Manager Remote India",
     "Delivery Manager Remote India"
   ],
@@ -168,6 +172,62 @@
     {
       "type": "smartrecruiters",
       "slug": "Freshworks"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "freshworks"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "chargebee"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "uniphore"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "madstreetden"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "tigeranalytics"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "latentview"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "yubi"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "credavenue"
+    },
+    {
+      "type": "ashby",
+      "slug": "facilio"
+    },
+    {
+      "type": "ashby",
+      "slug": "paperflite"
+    },
+    {
+      "type": "ashby",
+      "slug": "agnikul"
+    },
+    {
+      "type": "ashby",
+      "slug": "waycool"
+    },
+    {
+      "type": "lever",
+      "slug": "crayondata"
+    },
+    {
+      "type": "lever",
+      "slug": "intellectdesign"
     }
   ],
   "email_digest": {
@@ -197,7 +257,7 @@
     "qa_overrides": {}
   },
   "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more.",
-  "jooble_max_calls_per_run": 2,
+  "jooble_max_calls_per_run": 4,
   "source_limits_note": "Jooble free tier is 100 requests/day. One call per query would use all 100 in ~12 runs, so queries are batched (jooble_max_calls_per_run).",
   "_secrets_note": "Do NOT put API keys in this file - it is committed to a public repo. Put them in config.local.json (gitignored) instead. Run `python settings.py` to check."
 }

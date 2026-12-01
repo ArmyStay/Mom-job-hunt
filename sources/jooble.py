@@ -22,17 +22,46 @@ def fetch(config):
         return []
 
     queries = config.get("queries") or []
-    # One call, OR'd keywords. Halves the quota cost and still covers the roles.
+
+    # Queries are written for humans ("Program Manager Chennai"), but Jooble
+    # takes the role in `keywords` and the place in `location` separately.
+    # Sending the whole string as keywords searches for the literal word
+    # "Chennai" in the posting and returns nothing — that was the 0-result run.
+    CITY_WORDS = ("chennai", "remote india", "india", "tamil nadu", "remote")
+
+    def split_query(q):
+        role, where = q, "Chennai"
+        low = q.lower()
+        for w in CITY_WORDS:
+            if w in low:
+                where = "India" if w in ("remote india", "india", "remote") else "Chennai"
+                role = q[: low.index(w)]
+                break
+        role = role.strip(" -,") or q
+        return role, where
+
+    # Group roles by place so a Chennai search is never sent with
+    # location="India" (or the reverse) — that silently widens or narrows
+    # every result.
+    by_place = {}
+    for q in queries:
+        role, where = split_query(q)
+        bucket = by_place.setdefault(where, [])
+        if role.lower() not in [r.lower() for r in bucket]:
+            bucket.append(role)
+
+    if not by_place:
+        by_place = {"Chennai": ["Program Manager"]}
+
+    # One call per place keeps both locations correct while staying inside the
+    # 100/day quota. Extra places are dropped rather than blowing the budget.
     max_calls = int(config.get("jooble_max_calls_per_run", 2))
-    if len(queries) > max_calls:
-        keywords = " OR ".join(queries[:max_calls])
-        batches = [keywords]
-    else:
-        batches = list(queries)
+    batches = [(where, " OR ".join(roles))
+               for where, roles in list(by_place.items())[:max_calls]
+               if roles]
 
     jobs = []
-    for kw in batches:
-        where = "Chennai" if "chennai" in kw.lower() else "India"
+    for where, kw in batches:
         url = f"https://jooble.org/api/{key}"
         try:
             r = requests.post(
