@@ -280,5 +280,44 @@
     "Program Manager Chennai banking",
     "Senior Project Manager Chennai"
   ],
-  "_serpapi_note": "Free plan = 100 searches/month, 20/hour, no card. 3 per run keeps 30 daily runs inside budget. Raise serpapi_monthly_budget if you upgrade."
+  "_serpapi_note": "Free plan = 100 searches/month, 20/hour, no card. 3 per run keeps 30 daily runs inside budget. Raise serpapi_monthly_budget if you upgrade.",
+  "apify_token": "",
+  "apify_monthly_budget_usd": 5.0,
+  "apify_result_limit": 50,
+  "apify_max_runs_per_pipeline_run": 2,
+  "apify_run_timeout": 300,
+  "apify_linkedin_company_details": false,
+  "apify_queries": [
+    {
+      "actor": "linkedin",
+      "keywords": "Program Manager",
+      "location": "Chennai, Tamil Nadu, India",
+      "datePosted": "pastWeek"
+    },
+    {
+      "actor": "linkedin",
+      "keywords": "Delivery Manager",
+      "location": "Chennai, Tamil Nadu, India",
+      "datePosted": "pastWeek"
+    },
+    {
+      "actor": "linkedin",
+      "keywords": "Project Manager",
+      "location": "Remote, India",
+      "datePosted": "pastWeek"
+    },
+    {
+      "actor": "indeed",
+      "keywords": "Program Manager",
+      "location": "Chennai, Tamil Nadu",
+      "country": "IN"
+    },
+    {
+      "actor": "indeed",
+      "keywords": "Delivery Manager",
+      "location": "Chennai, Tamil Nadu",
+      "country": "IN"
+    }
+  ],
+  "_apify_note": "Free plan = $5/month, no card, pauses (no overdraft) when spent. Token goes in config.local.json. Budget is pre-checked per run and actual cost is read back from usageTotalUsd."
 }

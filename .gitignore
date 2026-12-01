@@ -14,3 +14,4 @@ audit/
 serpapi_usage.json
 serpapi_cache.json
 serpapi_*.json
+apify_usage.json

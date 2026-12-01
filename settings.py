@@ -34,6 +34,7 @@ SECRET_KEYS = (
     "gemini_api_key",
     "jooble_api_key",
     "serpapi_key",
+    "apify_token",
     "adzuna_app_id",
     "adzuna_app_key",
     "smtp_password",
@@ -45,6 +46,7 @@ ENV_ALIASES = (
     ("GEMINI_API_KEY", "gemini_api_key"),
     ("GOOGLE_API_KEY", "gemini_api_key"),
     ("SERPAPI_KEY", "serpapi_key"),
+    ("APIFY_TOKEN", "apify_token"),
 )
 
 

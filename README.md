@@ -16,6 +16,65 @@ fetch (Adzuna, Jooble, ATS feeds, remote boards)
 
 
 
+
+## LinkedIn + Indeed via Apify — where the Chennai PM jobs actually are
+
+Naukri, LinkedIn and Indeed hold most Chennai PM roles, and none allow scraping
+from your own account without ban risk. Apify runs the scraping on their
+infrastructure, so **your LinkedIn account is never touched**.
+
+**Free plan: $5 of usage per month, no credit card**, resets monthly, and simply
+pauses when spent — no overdraft, no auto-upgrade. Passes the no-card rule.
+
+### What $5 buys
+
+Actual prices from the actors' own pages:
+
+| Actor | Price | 50 results |
+|---|---|---|
+| `curious_coder/linkedin-jobs-scraper` | **$1.00 / 1,000** | ~$0.05 |
+| `misceres/indeed-scraper` | **$3.00 / 1,000** | ~$0.15 |
+
+Plus Apify compute (~$0.20/CU). At 2 runs per pipeline run that is **~$0.20 a
+day, or 25 pipeline runs a month** — daily fits.
+
+Cost is **read back from the run's `usageTotalUsd`**, not estimated, so the
+tracker uses real numbers. A pre-check skips a run whose estimated cost exceeds
+the remaining budget, so it never hits a hard 402 halfway through the month.
+
+```powershell
+py sources/apify_jobs.py
+```
+```
+Apify budget for 2026-12: $0.00 of $5.00 used ($5.00 left)
+Runs affordable at that rate: 25
+
+Configured searches:
+  [linkedin] Program Manager    Chennai, Tamil Nadu, India
+  [linkedin] Delivery Manager   Chennai, Tamil Nadu, India
+  [indeed  ] Program Manager    Chennai, Tamil Nadu
+```
+
+### Setup
+
+1. https://console.apify.com/sign-up (**no card**)
+2. Settings → Integrations → API token → copy
+3. Put it in `config.local.json`:
+
+```json
+{ "apify_token": "apify_api_..." }
+```
+
+### Two things worth knowing
+
+**Indeed returns the employer's own apply link.** Its scraper resolves
+`externalApplyLink` to the company's portal rather than an Indeed interstitial,
+and the parser prefers it. That is the difference between a link that might
+lead to a submit-able form and one that dead-ends.
+
+**LinkedIn company details are off by default.** `scrapeCompany` makes a second
+request per job — pure cost, no value for matching.
+
 ## Google Jobs via SerpApi — the route to TCS/Infosys/Naukri
 
 SerpApi's Google Jobs engine indexes what Google Jobs indexes: Naukri, LinkedIn,
