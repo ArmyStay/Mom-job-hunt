@@ -122,11 +122,8 @@ class GeminiClient:
 def get_client(cfg):
     """Return (client, provider_name). client is None if only keyword fallback."""
     provider = cfg.get("llm_provider", "auto")
-    gemini_key = (
-        cfg.get("gemini_api_key")
-        or os.environ.get("GEMINI_API_KEY", "")
-        or os.environ.get("GOOGLE_API_KEY", "")
-    )
+    # Keys arrive already merged from settings.load(), so no env lookups here.
+    gemini_key = cfg.get("gemini_api_key") or ""
     if provider in ("auto", "gemini") and gemini_key:
         return GeminiClient(gemini_key, cfg.get("gemini_model", "gemini-2.5-flash")), "gemini"
     if provider in ("auto", "ollama"):

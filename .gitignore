@@ -9,3 +9,5 @@ config.local.json
 llm_usage.json
 audit/
 .chrome-profile/
+.env
+*.log

@@ -15,10 +15,10 @@ def fetch(config):
       2. The default quota is 100 requests/day, and one call per query would
          burn it in a dozen runs. Queries are batched into a single call.
     """
-    key = config.get("jooble_api_key") or os.environ.get("JOOBLE_API_KEY", "")
+    key = config.get("jooble_api_key") or ""
     if not key:
-        print("[jooble] skipped: no API key (set jooble_api_key in config.json "
-              "or the JOOBLE_API_KEY env var)")
+        print("[jooble] skipped: no API key (set jooble_api_key in "
+              "config.local.json, or the JOOBLE_API_KEY env var)")
         return []
 
     queries = config.get("queries") or []

@@ -54,16 +54,9 @@ def log(msg):
 
 
 def load_config():
-    with open(ROOT / "config.json") as f:
-        cfg = json.load(f)
-    for env, key in [
-        ("JOOBLE_API_KEY", "jooble_api_key"),
-        ("GEMINI_API_KEY", "gemini_api_key"),
-        ("GOOGLE_API_KEY", "gemini_api_key"),
-    ]:
-        if os.environ.get(env):
-            cfg[key] = os.environ[env]
-    return cfg
+    """config.json + config.local.json + env vars. See settings.py."""
+    import settings
+    return settings.load(ROOT)
 
 
 # A remote role must be remote *in India*. Remotive/Jobicy/RemoteOK are global
