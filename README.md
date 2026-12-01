@@ -86,7 +86,21 @@ This runs a single 5-result Naukri search and prints every parsed field plus
 whether each job survives the Chennai filter. If those fields look right, the
 whole source is working.
 
-**5. Check the budget any time:**
+**5. Run the offline self-test (no network, no keys, no spending):**
+
+```powershell
+py tools/selftest.py
+```
+
+```
+57 passed, 0 failed
+```
+
+It exercises the Apify run path end-to-end with mocked HTTP, every actor parser,
+the free-plan price table, the location filter and the Jooble payload — all the
+bugs that have actually shipped. Run it after any change.
+
+**6. Check the budget any time:**
 
 ```powershell
 py sources/apify_jobs.py
