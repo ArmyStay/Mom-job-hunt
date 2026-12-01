@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Offline self-test. No network, no keys, no spending.
+
+    python tools/selftest.py
+
+Covers the things that have actually broken or nearly broken:
+
+  * the Apify run path end-to-end with mocked HTTP — a missing helper here
+    ("name '_start_run' is not defined") shipped once because the tests only
+    covered parsing and budgeting, never the call path itself
+  * each actor's parser against its real output shape
+  * the free-plan price table, so the volume-discounted "from" figure cannot
+    creep back in and mis-budget every run
+  * the location filter, which once passed 63 US jobs through
+  * the Jooble payload, which once searched for the literal word "Chennai"
+"""
+import json
+import sys
+import unittest.mock as m
+
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+PASS, FAIL = 0, 0
+
+
+def ck(name, cond, detail=""):
+    global PASS, FAIL
+    if cond:
+        PASS += 1
+    else:
+        FAIL += 1
+        print(f"  FAIL  {name}" + (f"  [{detail}]" if detail else ""))
+
+
+def section(title):
+    print(f"\n== {title} ==")
+
+
+class Resp:
+    def __init__(self, code, data):
+        self.status_code, self.d, self.text = code, data, json.dumps(data)
+
+    def json(self):
+        return self.d
+
+    def raise_for_status(self):
+        if self.status_code >= 400:
+            raise RuntimeError(f"HTTP {self.status_code}")
+
+
+# ── Apify ────────────────────────────────────────────────────────────────────
+
+NAUKRI_ROW = {
+    "id": "120526025748", "title": "Program Manager",
+    "company": {"name": "Tata Consultancy Services"},
+    "url": "https://www.naukri.com/job-listings-pm-tcs-chennai-120526025748",
+    "salary": {"label": "25-40 Lacs"},
+    "description": {"full": "<p>Lead <b>banking</b> delivery</p>"},
+    "createdDate": 1778580178088, "wfhType": "0",
+    "locations": [{"label": "Chennai"}],
+}
+
+LINKEDIN_ROW = {
+    "id": "4219847745", "title": "Delivery Manager",
+    "location": "Chennai, Tamil Nadu, India", "companyName": "Infosys",
+    "salary": "25,00,000 - 35,00,000", "applyType": "EXTERNAL",
+    "postedDate": "2026-11-28", "description": "Lead delivery...",
+}
+
+INDEED_ROW = {
+    "key": "5e5dafc2a80c214d", "title": "Project Manager",
+    "url": "https://in.indeed.com/viewjob?jk=5e5d",
+    "jobUrl": "https://jobs.citi.com/job/chennai/project-manager/287/82148284400",
+    "datePublished": "2025-06-04T05:00:00.000Z",
+    "location": {"countryName": "India", "city": "Chennai", "admin1Code": "TN"},
+    "employer": {"name": "Citi"},
+    "baseSalary": {"min": 2500000, "max": 3500000,
+                   "unitOfWork": "YEAR", "currencyCode": "INR"},
+    "description": {"text": "The Project Manager will...", "html": "<div/>"},
+}
+
+
+def test_apify_parsers(ap):
+    section("Apify parsers")
+
+    j = ap._parse("naukri", [NAUKRI_ROW], {})
+    ck("naukri: parses", len(j) == 1)
+    ck("naukri: company from nested dict", j[0].company == "Tata Consultancy Services")
+    ck("naukri: locations joined", j[0].location == "Chennai")
+    ck("naukri: html stripped", "<p>" not in j[0].description and "banking" in j[0].description)
+    ck("naukri: salary label", j[0].salary == "25-40 Lacs")
+    ck("naukri: epoch millis -> date", j[0].posted_date.startswith("20"))
+    ck("naukri: office not remote", j[0].remote is False)
+    remote_row = dict(NAUKRI_ROW, wfhType="2", locations=[{"label": "India"}])
+    ck("naukri: wfhType 2 is remote", ap._parse("naukri", [remote_row], {})[0].remote is True)
+
+    jl = ap._parse("linkedin", [LINKEDIN_ROW], {})
+    ck("linkedin: parses", len(jl) == 1)
+    ck("linkedin: company", jl[0].company == "Infosys")
+    ck("linkedin: salary passthrough", jl[0].salary == "25,00,000 - 35,00,000")
+    ck("linkedin: posted date", jl[0].posted_date == "2026-11-28")
+
+    ji = ap._parse("indeed", [INDEED_ROW], {})
+    ck("indeed: parses", len(ji) == 1)
+    ck("indeed: employer name", ji[0].company == "Citi")
+    ck("indeed: location assembled", ji[0].location == "Chennai, TN, India")
+    ck("indeed: prefers employer apply url", ji[0].url.startswith("https://jobs.citi.com"))
+    ck("indeed: date trimmed", ji[0].posted_date == "2025-06-04")
+
+
+def test_apify_inputs(ap):
+    section("Apify input payloads (schemas differ per actor)")
+    ln = ap._actor_input("linkedin", {"keywords": "PM", "location": "Chennai",
+                                      "datePosted": "r604800"},
+                         {"apify_result_limit": 50, "apify_title_include": ["Program Manager"]})
+    ck("linkedin: uses limit", ln["limit"] == 50)
+    ck("linkedin: r-code date", ln["datePosted"] == "r604800")
+    ck("linkedin: titleInclude sent", ln["titleInclude"] == ["Program Manager"])
+
+    nk = ap._actor_input("naukri", {"keywords": "PM", "location": "Chennai",
+                                    "jobAge": "7", "wfhType": ["0", "2"]},
+                         {"apify_result_limit": 50})
+    ck("naukri: uses limit not maxItems", nk["limit"] == 50)
+    ck("naukri: wfhType codes", nk["wfhType"] == ["0", "2"])
+    ck("naukri: jobAge", nk["jobAge"] == "7")
+    ck("naukri: sort by date", nk["sort"] == "f")
+
+    idp = ap._actor_input("indeed", {"keywords": "PM", "location": "Chennai", "country": "in"},
+                          {"apify_result_limit": 50})
+    ck("indeed: title/location/country/limit", {"title", "location", "country", "limit"} <= set(idp))
+    ck("indeed: lowercase country", idp["country"] == "in")
+
+
+def test_apify_prices(ap):
+    section("Apify free-plan prices (not the discounted 'from' figure)")
+    ck("indeed 0.0001 not 0.003", ap.EST_COST_PER_RESULT["indeed"] == 0.0001)
+    ck("linkedin 0.0004 not 0.001", ap.EST_COST_PER_RESULT["linkedin"] == 0.0004)
+    ck("naukri 0.0004", ap.EST_COST_PER_RESULT["naukri"] == 0.0004)
+    ck("all three actors configured",
+       set(ap.DEFAULT_ACTORS) == {"linkedin", "indeed", "naukri"},
+       str(set(ap.DEFAULT_ACTORS)))
+    ck("valig actors", all(v.startswith("valig/") for v in ap.DEFAULT_ACTORS.values()))
+
+
+def test_apify_run_path(ap):
+    """The path that once raised NameError because the helpers were deleted."""
+    section("Apify run path, end-to-end with mocked HTTP")
+    usage = Path("/tmp/selftest_usage.json")
+    ap.USAGE_FILE = usage
+    usage.unlink(missing_ok=True)
+
+    posted = {}
+
+    def post(url, params=None, json=None, timeout=None):
+        posted["url"], posted["payload"] = url, json
+        return Resp(201, {"data": {"id": "run1", "defaultDatasetId": "ds1"}})
+
+    def get(url, params=None, timeout=None):
+        if "/actor-runs/" in url:
+            return Resp(200, {"data": {"status": "SUCCEEDED", "usageTotalUsd": 0.023}})
+        if "/datasets/" in url:
+            return Resp(200, [NAUKRI_ROW])
+        return Resp(200, {})
+
+    cfg = {"apify_token": "t", "apify_monthly_budget_usd": 5.0,
+           "apify_queries": [{"actor": "naukri", "keywords": "PM", "location": "Chennai",
+                              "jobAge": "7", "wfhType": ["0"]}],
+           "apify_max_runs_per_pipeline_run": 1, "apify_result_limit": 5,
+           "apify_run_timeout": 5}
+
+    with m.patch("requests.post", post), m.patch("requests.get", get), \
+            m.patch("time.sleep", lambda s: None):
+        jobs = ap.fetch(cfg)
+
+    ck("fetch() runs without NameError", True)
+    ck("returns parsed job", len(jobs) == 1 and jobs[0].company == "Tata Consultancy Services")
+    ck("actor path uses ~ for the slash",
+       "acts/valig~naukri-jobs-scraper/runs" in posted.get("url", ""), posted.get("url", ""))
+    ck("spend recorded from usageTotalUsd", abs(ap.spent_usd() - 0.023) < 1e-9)
+
+    for code, name in ((402, "402 credit exhausted"), (401, "401 bad token")):
+        usage.unlink(missing_ok=True)
+        with m.patch("requests.post", lambda *a, _c=code, **k: Resp(_c, {})), \
+                m.patch("time.sleep", lambda s: None):
+            ck(f"{name} degrades cleanly", ap.fetch(cfg) == [])
+
+    usage.unlink(missing_ok=True)
+
+    def get_failed(url, params=None, timeout=None):
+        if "/actor-runs/" in url:
+            return Resp(200, {"data": {"status": "FAILED"}})
+        return Resp(200, [])
+
+    with m.patch("requests.post", post), m.patch("requests.get", get_failed), \
+            m.patch("time.sleep", lambda s: None):
+        ck("FAILED run is skipped", ap.fetch(cfg) == [])
+    ck("failed run charges nothing", ap.spent_usd() == 0)
+
+    usage.unlink(missing_ok=True)
+
+
+def test_location_filter(agent, Job, cfg):
+    section("Location filter (the 63-US-jobs bug)")
+    cases = [
+        ("US - Hybrid", 'US - Hybrid', False, False),
+        ("London - Hybrid", 'London - Hybrid', False, False),
+        ("empty location", '', False, False),
+        ("SF remote", 'Remote - San Francisco', True, False),
+        ("Bengaluru", 'Bengaluru, India', False, False),
+        ("Bengaluru (Remote)", 'Bengaluru, India (Remote)', True, False),
+        ("Chennai", 'Chennai, India', False, True),
+        ("Chennai (Hybrid)", 'Chennai - Hybrid', False, True),
+        ("Remote, India", 'Remote, India', True, True),
+        ("India (Remote)", 'India (Remote)', True, True),
+    ]
+    for name, loc, remote, want in cases:
+        got = agent.is_relevant(Job('x', 'Program Manager', 'C', loc, remote, 'u', 'd', 't'), cfg)
+        ck(f"loc: {name} -> {want}", got == want, f"got {got}")
+
+
+def test_jooble(jooble, cfg):
+    section("Jooble payload (the literal 'Chennai' bug)")
+    sent = []
+
+    def post(url, headers=None, json=None, timeout=None):
+        sent.append(json)
+        return Resp(200, {"jobs": []})
+
+    c = dict(cfg, jooble_api_key="t")
+    with m.patch("requests.post", post):
+        jooble.fetch(c)
+    ck("keywords never contain the city",
+       all("chennai" not in x["keywords"].lower() for x in sent), str(sent[:1]))
+    ck("chennai queries use location=Chennai",
+       any(x["location"] == "Chennai" for x in sent))
+    ck("stays within the per-run call cap",
+       len(sent) <= int(cfg.get("jooble_max_calls_per_run", 4)), f"{len(sent)} calls")
+
+
+def test_config(cfg, raw_cfg):
+    section("Config and secrets")
+    ck("no adzuna keys", not any("adzuna" in k for k in cfg))
+    ck("secrets blank in tracked config",
+       all(not raw_cfg.get(k) for k in ("gemini_api_key", "jooble_api_key",
+                                        "apify_token", "serpapi_key")))
+    ck("hybrid is not an allowed location", "hybrid" not in cfg.get("allowed_locations", []))
+    ck("ATS boards present", len(cfg.get("ats", [])) >= 29, str(len(cfg.get("ats", []))))
+    ck("config.local.json gitignored",
+       "config.local.json" in (ROOT / ".gitignore").read_text())
+
+
+def main():
+    import job_agent
+    import sources.apify_jobs as ap
+    import sources.jooble as jooble
+    from sources import Job
+
+    cfg = job_agent.load_config()
+    raw_cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
+
+    test_apify_parsers(ap)
+    test_apify_inputs(ap)
+    test_apify_prices(ap)
+    test_apify_run_path(ap)
+    test_location_filter(job_agent, Job, cfg)
+    test_jooble(jooble, cfg)
+    test_config(cfg, raw_cfg)
+
+    print(f"\n{PASS} passed, {FAIL} failed")
+    return 1 if FAIL else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

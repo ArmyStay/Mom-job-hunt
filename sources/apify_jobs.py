@@ -234,6 +234,43 @@ def _parse(actor_key, rows, query):
     return jobs
 
 
+def _start_run(actor_id, payload, token):
+    """Start an actor run. Returns the run object from Apify."""
+    r = requests.post(f"{API}/acts/{actor_id.replace('/', '~')}/runs",
+                      params={"token": token}, json=payload, timeout=60)
+    if r.status_code == 401:
+        raise RuntimeError("401 Unauthorized — the Apify token is wrong or revoked")
+    if r.status_code == 402:
+        raise RuntimeError("402 Payment Required — the free $5 credit is exhausted")
+    if r.status_code == 404:
+        raise RuntimeError(f"404 Not Found — actor '{actor_id}' does not exist")
+    r.raise_for_status()
+    return r.json()["data"]
+
+
+def _wait(run_id, token, timeout=300):
+    """Poll until the run finishes. Returns the final run object, or {} on timeout."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        r = requests.get(f"{API}/actor-runs/{run_id}", params={"token": token}, timeout=30)
+        r.raise_for_status()
+        data = r.json()["data"]
+        if data["status"] in ("SUCCEEDED", "FAILED", "ABORTED", "TIMED-OUT"):
+            return data
+        time.sleep(5)
+    print(f"[apify] run {run_id} did not finish within {timeout}s")
+    return {}
+
+
+def _items(dataset_id, token, limit):
+    """Fetch the run's dataset items as JSON."""
+    r = requests.get(f"{API}/datasets/{dataset_id}/items",
+                     params={"token": token, "format": "json", "limit": limit},
+                     timeout=60)
+    r.raise_for_status()
+    return r.json()
+
+
 def fetch(config):
     token = config.get("apify_token") or os.environ.get("APIFY_TOKEN", "")
     if not token:
