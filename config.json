@@ -259,5 +259,26 @@
   "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more.",
   "jooble_max_calls_per_run": 4,
   "source_limits_note": "Jooble free tier is 100 requests/day. One call per query would use all 100 in ~12 runs, so queries are batched (jooble_max_calls_per_run).",
-  "_secrets_note": "Do NOT put API keys in this file - it is committed to a public repo. Put them in config.local.json (gitignored) instead. Run `python settings.py` to check."
+  "_secrets_note": "Do NOT put API keys in this file - it is committed to a public repo. Put them in config.local.json (gitignored) instead. Run `python settings.py` to check.",
+  "serpapi_key": "",
+  "serpapi_gl": "in",
+  "serpapi_monthly_budget": 100,
+  "serpapi_hourly_cap": 20,
+  "serpapi_searches_per_run": 3,
+  "serpapi_cache_hours": 12,
+  "serpapi_queries": [
+    "Program Manager Chennai TCS",
+    "Delivery Manager Chennai Infosys",
+    "Project Manager Chennai LTIMindtree",
+    "Program Manager Chennai HCL",
+    "Delivery Manager Chennai Cognizant",
+    "Program Manager Chennai Wipro",
+    "Program Manager Chennai",
+    "Delivery Manager Chennai",
+    "Program Manager remote India",
+    "Delivery Manager TCS remote",
+    "Program Manager Chennai banking",
+    "Senior Project Manager Chennai"
+  ],
+  "_serpapi_note": "Free plan = 100 searches/month, 20/hour, no card. 3 per run keeps 30 daily runs inside budget. Raise serpapi_monthly_budget if you upgrade."
 }

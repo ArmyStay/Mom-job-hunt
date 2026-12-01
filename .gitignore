@@ -11,3 +11,6 @@ audit/
 .chrome-profile/
 .env
 *.log
+serpapi_usage.json
+serpapi_cache.json
+serpapi_*.json

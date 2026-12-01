@@ -15,6 +15,62 @@ fetch (Adzuna, Jooble, ATS feeds, remote boards)
 ```
 
 
+
+## Google Jobs via SerpApi — the route to TCS/Infosys/Naukri
+
+SerpApi's Google Jobs engine indexes what Google Jobs indexes: Naukri, LinkedIn,
+Indeed, Foundit, and the companies' own career portals. That makes it the only
+free-ish route to the portal-only firms in `data/portal_only.csv` (TCS, Infosys,
+Wipro, HCLTech, LTIMindtree, Cognizant…) without writing a scraper per portal.
+
+**Free plan: 100 searches/month, 20/hour, no credit card.** Same no-card rule
+that ruled out Adzuna — this one passes it.
+
+### The quota is the whole design
+
+100/month is about 3/day. A naive one-search-per-query-per-day run needs ~360
+and dies in ten days, so:
+
+| Knob | Default | What it does |
+|---|---|---|
+| `serpapi_searches_per_run` | 3 | Hard cap per run |
+| `serpapi_monthly_budget` | 100 | Stops dead at the limit; raise it if you upgrade |
+| `serpapi_hourly_cap` | 20 | Respects the 20/hour throughput limit |
+| `serpapi_cache_hours` | 12 | Re-running twice an afternoon costs nothing |
+
+Spend is tracked in `serpapi_usage.json` (gitignored). **Queries rotate by
+least-recently-searched**, so all 12 get covered over ~4 days rather than the
+first three being hammered every run.
+
+Check your budget any time:
+
+```powershell
+py sources/google_jobs.py
+```
+
+```
+SerpApi budget for 2026-12: 6 of 100 searches used (94 left)
+Days of budget remaining at that rate: 31
+
+Next run will search:
+  - Project Manager Chennai LTIMindtree
+  - Program Manager Chennai HCL
+  - Delivery Manager Chennai Cognizant
+```
+
+### Setup
+
+1. https://serpapi.com → sign up (email or Google, **no card**)
+2. Dashboard → API Key → copy it
+3. Put it in `config.local.json`:
+
+```json
+{ "serpapi_key": "..." }
+```
+
+The direct-apply link is preferred over the aggregator redirect, so a TCS role
+gives you `ibegin.tcs.com/job/...` rather than a Naukri interstitial.
+
 ## Indian companies: what is reachable and what is not
 
 The Indian IT-services giants are **not on Greenhouse, Lever, Ashby or
