@@ -1,5 +1,5 @@
 {
-  "_comment": "Edit this file. Adzuna is disabled (needs a credit card); Jooble key goes in jooble_api_key or the JOOBLE_API_KEY env var. Gemini key in gemini_api_key or GEMINI_API_KEY.",
+  "_comment": "Edit this file. Adzuna was removed (needs a credit card). Jooble key goes in jooble_api_key. Gemini key in gemini_api_key.",
   "_comment2": "auto_apply.enabled must be true before --submit does anything. expected_salary stays blank until you set it; the agent never guesses it.",
   "candidate": {
     "name": "Sangeetha Selvam",
@@ -50,8 +50,7 @@
     "india",
     "tamil nadu",
     "work from home",
-    "wfh",
-    "hybrid"
+    "wfh"
   ],
   "excluded_cities": [
     "bangalore",
@@ -78,8 +77,6 @@
   "ollama_think": false,
   "use_llm": true,
   "llm_provider": "auto",
-  "adzuna_app_id": "",
-  "adzuna_app_key": "",
   "jooble_api_key": "",
   "gemini_api_key": "",
   "gemini_model": "gemini-2.5-flash",
@@ -114,11 +111,47 @@
   "ats": [
     {
       "type": "greenhouse",
+      "slug": "anthropic"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "stripe"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "figma"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "databricks"
+    },
+    {
+      "type": "greenhouse",
+      "slug": "gitlab"
+    },
+    {
+      "type": "ashby",
+      "slug": "openai"
+    },
+    {
+      "type": "ashby",
+      "slug": "notion"
+    },
+    {
+      "type": "ashby",
+      "slug": "linear"
+    },
+    {
+      "type": "ashby",
+      "slug": "ramp"
+    },
+    {
+      "type": "greenhouse",
       "slug": "appian"
     },
     {
       "type": "greenhouse",
-      "slug": "arcadiacareers"
+      "slug": "wpp"
     },
     {
       "type": "greenhouse",
@@ -127,18 +160,6 @@
     {
       "type": "greenhouse",
       "slug": "kaleris"
-    },
-    {
-      "type": "greenhouse",
-      "slug": "prove"
-    },
-    {
-      "type": "greenhouse",
-      "slug": "sagent"
-    },
-    {
-      "type": "greenhouse",
-      "slug": "wpp"
     },
     {
       "type": "lever",
@@ -175,5 +196,7 @@
     "expected_salary": "",
     "qa_overrides": {}
   },
-  "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more."
+  "ats_note": "Seeded with boards seen in the Chennai company directory. Run 'python tools/pick_boards.py --config' to see which post Chennai roles, or --csv boards.csv --write to auto-add more.",
+  "jooble_max_calls_per_run": 2,
+  "source_limits_note": "Jooble free tier is 100 requests/day. One call per query would use all 100 in ~12 runs, so queries are batched (jooble_max_calls_per_run)."
 }

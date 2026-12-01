@@ -37,7 +37,7 @@ import notify
 import pages
 import tracker
 from llm import OllamaClient, get_client, keyword_score, sanitize_resume, score_job, tailor_job
-from sources import adzuna, ats, jooble, remote
+from sources import ats, jooble, remote
 
 # Direct employer feeds win over aggregators when the same job appears twice.
 SOURCE_PRIORITY = {
@@ -57,8 +57,6 @@ def load_config():
     with open(ROOT / "config.json") as f:
         cfg = json.load(f)
     for env, key in [
-        ("ADZUNA_APP_ID", "adzuna_app_id"),
-        ("ADZUNA_APP_KEY", "adzuna_app_key"),
         ("JOOBLE_API_KEY", "jooble_api_key"),
         ("GEMINI_API_KEY", "gemini_api_key"),
         ("GOOGLE_API_KEY", "gemini_api_key"),
@@ -81,9 +79,22 @@ def is_relevant(job, cfg):
     if not any(re.search(p, title) for p in cfg.get("title_patterns", [])):
         return False
     loc = (job.location or "").lower()
-    # Exclusions are checked first so "Bengaluru (Remote)" is still rejected.
+
+    # "hybrid" and bare "remote" were in allowed_locations, which let "US -
+    # Hybrid" and "London - Hybrid" through. Hybrid is a working pattern, not a
+    # place; the place still has to be Chennai. This is a hard rule, so a
+    # whitelist entry must never be able to bypass it.
+    WORK_MODE_WORDS = ("hybrid", "remote", "wfh", "work from home", "onsite", "on-site")
+
+    # An empty location is unknown, not acceptable. A live run let ~20 OpenAI
+    # roles through because Ashby returned no location at all.
+    if not loc.strip():
+        return False
+
+    # Positive Chennai check first — nothing else can override it.
     if any(x in loc for x in cfg.get("excluded_cities", [])):
         return False
+
     if job.remote or "remote" in loc or "wfh" in loc or "work from home" in loc:
         # A location that says *only* "remote" carries no geography, so it is
         # allowed (scoring decides). Anything with a country/region attached
@@ -93,10 +104,14 @@ def is_relevant(job, cfg):
         if not stripped:
             return True
         return any(h in loc for h in INDIA_HINTS)
-    if any(a in loc for a in cfg.get("allowed_locations", [])):
+    # Strip work-mode words before testing against the allow-list, so
+    # "US - Hybrid" cannot match on "hybrid".
+    place = loc
+    for w in WORK_MODE_WORDS:
+        place = place.replace(w, " ")
+
+    if any(a in place for a in cfg.get("allowed_locations", [])):
         return True
-    if not loc.strip():
-        return True  # unknown location — let scoring decide
     return False
 
 
@@ -341,7 +356,8 @@ def main():
     # 1. Fetch
     raw = []
     for name, fn in [
-        ("adzuna", adzuna.fetch),
+        # Adzuna is deliberately absent: it needs a credit card to go past a
+        # 25-call trial. Add it back here if that ever changes.
         ("jooble", jooble.fetch),
         ("ats", ats.fetch),
         ("remote", remote.fetch_all),

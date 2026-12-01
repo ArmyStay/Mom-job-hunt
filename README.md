@@ -213,12 +213,16 @@ salary entry are painful on a phone, and the packets live there.
 2. **LLM:** Gemini key (above) *or* Ollama + `ollama pull qwen3:8b`
 3. **Dependencies:** `pip install -r requirements.txt` then
    `playwright install chromium` (only needed for `autofill.py`)
-4. **Free API keys** (optional but recommended — Adzuna is the best India
+4. **Free API key** (optional but recommended — Adzuna is the best India
    source):
-   - Adzuna: https://developer.adzuna.com (instant App ID + App Key)
-   - Jooble: https://jooble.org/api/about (emailed key)
-   Paste them into `config.json` (or env vars `ADZUNA_APP_ID`,
-   `ADZUNA_APP_KEY`, `JOOBLE_API_KEY`).
+   - Jooble: https://jooble.org/api/about (emailed key, **100 requests/day**)
+   - Adzuna is **not used**: it requires a credit card beyond a 25-call trial.
+     `sources/adzuna.py` is kept as documentation in case that changes.
+   Paste it into `config.json` (`jooble_api_key`) or the `JOOBLE_API_KEY` env var.
+
+   Because of the 100/day cap, Jooble queries are **batched** — one call per
+   `jooble_max_calls_per_run` (default 2) instead of one per query. Eight
+   queries at one call each would burn the whole quota in 12 runs.
 5. **Employer boards** — add Chennai employers under `"ats"` in `config.json`
    (see "Finding company slugs"). Verify with `python tools/check_ats.py`.
 6. **Resume dates:** `resume.txt` and `profile.md` already say Citi ends 2024.
