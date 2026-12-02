@@ -139,6 +139,22 @@ def _actor_input(actor_key, query, cfg):
             "jobAge": str(query.get("jobAge", "30")),
             "limit": limit,
         }
+        # Belt and braces on the keyword. `keywords` is documented and is
+        # accepted by the actor, but a run with keywords="Program Manager",
+        # location="Chennai" returned Supply Planner, Lead Mechanical Engineer
+        # and Api Tester — all in Chennai, so `location` was honoured while the
+        # keyword was not. Naukri's own search URL carries both as k= and l=,
+        # so send the keyword a second time through urlParam, which the README
+        # documents as being passed straight through to the search URL.
+        extra = list(query.get("urlParam") or [])
+        kw = (query.get("keywords") or "").strip()
+        loc = (query.get("location") or "").strip()
+        if query.get("keyword_via_urlparam", True) and kw:
+            extra.append({"key": "k", "value": kw})
+        if query.get("location_via_urlparam", False) and loc:
+            extra.append({"key": "l", "value": loc.lower()})
+        if extra and not any(p.get("key") == "urlParam" for p in [payload]):
+            payload["urlParam"] = extra
         # wfhType: 0 = office, 2 = remote, 3 = hybrid. She will take Chennai
         # office or Remote-India, and hybrid is worth seeing, so all three.
         payload["wfhType"] = [str(x) for x in query.get("wfhType", ["0", "2", "3"])]

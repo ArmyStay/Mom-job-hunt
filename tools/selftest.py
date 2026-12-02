@@ -263,6 +263,7 @@ def test_naukri_payload(ap, cfg):
     # Documented inputs, from the actor's own input-schema page.
     ALLOWED = {"keywords", "location", "sort", "wfhType", "jobAge", "experience",
                "jobPostType", "limit", "urlParam"}
+    # urlParam is documented: "advanced search parameters passed directly".
 
     payload = ap._actor_input(
         "naukri",
@@ -282,6 +283,20 @@ def test_naukri_payload(ap, cfg):
        set(payload.get("wfhType") or []) == {"0", "2", "3"},
        str(payload.get("wfhType")))
     ck("searchUrl is never sent", "searchUrl" not in payload)
+
+    # The keyword goes twice on purpose: `keywords` is documented, and Naukri's
+    # own search URL carries it as k=. Sending only `keywords` returned Chennai
+    # jobs with off-target titles, so location was honoured and the keyword was
+    # not — worth passing through urlParam as well.
+    ck("keyword repeated via urlParam",
+       {"key": "k", "value": "Program Manager"} in (payload.get("urlParam") or []),
+       str(payload.get("urlParam")))
+    ck("urlParam items are key/value objects",
+       all(set(x) == {"key", "value"} for x in payload.get("urlParam") or []))
+    bare2 = ap._actor_input("naukri", {"actor": "naukri", "location": "Chennai"},
+                            {"apify_result_limit": 50})
+    ck("no empty keyword sent to urlParam",
+       not (bare2.get("urlParam") or []), str(bare2.get("urlParam")))
 
     # An empty query must still transmit a location, or the actor defaults to
     # its own city and the location filter never sees Chennai.
@@ -505,6 +520,11 @@ def test_email_credentials(notify, cfg):
     overlay = dict(base, smtp_password="app-password-here")
     ck("password comes from overlay",
        notify.credentials(overlay)["password"] == "app-password-here")
+    # Google shows the 16 chars in groups of four; people paste them as shown.
+    spaced = dict(base, smtp_password="abcd efgh ijkl mnop")
+    ck("spaces stripped from app password",
+       notify.credentials(spaced)["password"] == "abcdefghijklmnop",
+       repr(notify.credentials(spaced)["password"]))
     ck("empty password stays empty",
        notify.credentials(base)["password"] == "")
 

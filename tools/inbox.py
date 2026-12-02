@@ -54,7 +54,7 @@ def _settings(cfg):
         "host": host,
         "port": port,
         "user": cred["user"],
-        "password": cred["password"],
+        "password": (cred["password"] or "").replace(" ", ""),
         "trusted": {a.lower() for a in
                     (em.get("reply_to"), em.get("to"), cred["user"]) if a},
     }
