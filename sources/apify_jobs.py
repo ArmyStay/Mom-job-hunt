@@ -239,6 +239,16 @@ def _parse(actor_key, rows, query):
             job_id = str(row.get("key", "") or url)
             apply_type = ""
 
+        # Naukri (and occasionally others) return decorative tiles — "Top
+        # companies hiring in Chennai" — with no title AND no link. They are not
+        # jobs and must not count against the search, the budget or the digest.
+        #
+        # Only a missing TITLE is disqualifying. A missing url with a real title
+        # is still a real job (some actors omit the link), and dropping those
+        # would silently lose roles; the id keeps dedupe working.
+        if not title.strip():
+            continue
+
         jobs.append(Job(
             id=job_id, title=title.strip(), company=company.strip(),
             location=location.strip(), remote=remote, url=url,

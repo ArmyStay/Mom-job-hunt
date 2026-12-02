@@ -75,6 +75,12 @@ def is_relevant(job, cfg):
     title = (job.title or "").lower()
     if any(re.search(p, title) for p in cfg.get("title_excludes", [])):
         return False
+
+    # Roles she must never be shown. Naukri's feeds are full of these and they
+    # used to pass whenever the title happened to contain a pattern word.
+    if any(re.search(p, title) for p in cfg.get("title_hard_excludes", [])):
+        return False
+
     if not any(re.search(p, title) for p in cfg.get("title_patterns", [])):
         return False
     loc = (job.location or "").lower()

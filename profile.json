@@ -1,0 +1,106 @@
+{
+  "_source": "Derived from resume.txt. Every claim below traces to a line in the resume.",
+  "_read_me": "This is the candidate's real profile. Scoring, filtering and search all read it instead of guessing.",
+
+  "headline": "VP / Program & Delivery Manager — Core Banking & BFSI (22 years, PMP, CSM)",
+
+  "seniority": {
+    "years_experience": 22,
+    "highest_title": "Vice President – Program Manager – IT",
+    "people_managed_max": 24,
+    "budget_scope": "P&L and project budgets",
+    "onsite_years": 13,
+    "_note": "Onsite 13+ years across USA, Singapore, Malaysia, UK, Brunei. Do not offer her junior roles."
+  },
+
+  "career_break": {
+    "since_year": 2024,
+    "reason": "family/caregiving break",
+    "_note": "A 2024-2026 gap is NOT a weakness and must never be scored as one. She was VP level before it and is returning at the same level."
+  },
+
+  "domain_strengths": [
+    "Core banking (Flexcube) — implemented at banks in Brunei & Singapore, later PM for Flexcube at Citi",
+    "Retail banking, mobile & corporate banking, internet banking",
+    "Business intelligence & data warehousing (delivered for Citi, Fidelity, TE Connectivity, Overstock, Ford)",
+    "Financial services & banking operations",
+    "Manufacturing, shipping, retail domains"
+  ],
+
+  "target_titles": {
+    "_note": "Ordered by fit. 'adjacent' roles are a step down but still viable; 'avoid' roles waste her time.",
+    "primary": [
+      "Program Manager", "Programme Manager", "Delivery Manager",
+      "Senior Program Manager", "Senior Delivery Manager",
+      "Delivery Head", "Head of Delivery", "VP Delivery",
+      "Director Program Management", "Director Delivery",
+      "PMO Lead", "Program Management Office",
+      "Project Manager", "Senior Project Manager"
+    ],
+    "adjacent": [
+      "BI Manager", "Business Intelligence Manager", "Analytics Manager",
+      "Data Program Manager", "Scrum Master", "Agile Coach",
+      "Transition Manager", "Service Delivery Manager",
+      "Engagement Manager", "Practice Manager"
+    ],
+    "avoid": [
+      "Business Analyst", "QA", "Test Lead", "Developer", "Engineer",
+      "Consultant", "Recruiter", "Sales", "Support", "Architect",
+      "Fresher", "Intern", "Trainee", "Associate", "Executive"
+    ]
+  },
+
+  "must_have_keywords": [
+    "program management", "delivery management", "project management",
+    "pmp", "scrum", "agile", "stakeholder", "budget", "governance",
+    "core banking", "flexcube", "banking", "bfsi", "financial services"
+  ],
+
+  "nice_to_have_keywords": [
+    "data warehouse", "business intelligence", "migration", "p&l",
+    "vendor management", "change management", "transformation",
+    "jira", "ms project", "tableau", "microstrategy", "teradata",
+    "sdlc", "risk", "compliance", "regulatory", "gcc", "captive"
+  ],
+
+  "scoring_guidance": {
+    "_note": "Written for the LLM scorer. The old prompt did not know her seniority, which is why a Core Banking Program Manager role scored 56.",
+    "score_85_100": "Program/Delivery leadership in banking, financial services or a GCC, at or near VP/Director/Head level",
+    "score_70_84": "Program/Delivery Manager in any domain, senior level, Chennai or Remote-India",
+    "score_55_69": "Adjacent leadership (PMO, BI manager, transition, engagement) or a strong PM role needing a small stretch",
+    "score_40_54": "Project Manager at mid-level, or a domain she has not worked in",
+    "score_below_40": "Individual contributor, hands-on technical, junior title, or wrong location",
+    "never_penalise": [
+      "the 2024–2026 career break",
+      "age or years of experience",
+      "not having a current employer",
+      "lack of a LinkedIn profile"
+    ],
+    "always_reward": [
+      "banking / BFSI / core banking / Flexcube mentions",
+      "P&L or budget ownership",
+      "stakeholder and governance language",
+      "Chennai or Remote-India location",
+      "GCC / captive centre of a global bank"
+    ]
+  },
+
+  "skills_for_ats_forms": {
+    "project_management": "PMP, CSM, Agile, Scrum, SDLC, MS Project, Jira, Risk Management, Change Management, Stakeholder Management, Vendor Management, Governance, PMO",
+    "domain": "Core Banking, Flexcube, Retail Banking, Corporate Banking, Mobile Banking, BFSI, Financial Services, Data Warehousing, Business Intelligence",
+    "tools": "Tableau, MicroStrategy, Business Objects, Teradata, Oracle, MS-SQL, Toad, Erwin, Visio, Remedy",
+    "languages_note": "No programming languages should be claimed as current skills. Sun Certified Java Programmer and MCSD are 2000s-era certifications."
+  },
+
+  "companies_she_worked_for": [
+    "CitiBank", "Fidelity Investments", "TE Connectivity", "Overstock.com",
+    "Satyam Computers", "Merit Software Services", "PicMon", "Citco Bank", "FORD"
+  ],
+
+  "red_flags_in_search_results": [
+    "staffing agency or consultancy re-posting (look for 'Consultant Jobs' on Naukri)",
+    "salary band far below her level (under ~15 LPA for a PM role)",
+    "roles requiring hands-on coding",
+    "contract or C2H when she wants permanent (configurable)"
+  ]
+}
