@@ -455,6 +455,25 @@ def main():
                 log(f"[warn] tailoring failed for {job.title}: {e}")
         pdir = write_packet(job, info, tailored, cfg, today)
         tid = tracker.add_tracked(job, info.get("score", 0), str(pdir.relative_to(ROOT)))
+        # Quality control. A generated packet is only useful if it is true, and
+        # a prompt asking a model not to invent things is a request, not a
+        # guarantee. Check the output against facts.json before she sees it.
+        try:
+            import quality
+            rep = quality.review_packet(pdir, quality.load_facts())
+            if rep["problems"]:
+                log(f"[qc] {job.title} @ {job.company}: "
+                    f"{len(rep['problems'])} issue(s) — see quality.py")
+                for msg in rep["problems"][:6]:
+                    log(f"[qc]   {msg}")
+                with open(pdir / "qc_report.txt", "w", encoding="utf-8") as fh:
+                    fh.write(quality.format_report(rep, verbose=True) + "\n")
+                # Flagged packets are still written and still tracked — she may
+                # want the role — but the digest is told not to present the
+                # material as ready.
+                info = dict(info, qc_failed=True, qc_issues=rep["problems"][:6])
+        except Exception as e:
+            log(f"[warn] quality check failed for {job.title}: {e}")
         digest_rows.append((job, info, tid, pdir))
 
     # 6. Digest + Pages publish + weekly email (weekday only)
@@ -466,14 +485,51 @@ def main():
     except Exception as e:
         log(f"[warn] pages publish failed: {e}")
 
+    # 7. Email. Daily by default: sending only on Mondays meant that on six
+    #    days out of seven a perfect match sat in a file on the laptop and she
+    #    never heard about it. An empty digest is not sent — "nothing today" is
+    #    not worth an unread badge, and the weekly summary still goes out on
+    #    its configured day so she always gets one message a week.
     em = cfg.get("email_digest", {})
-    if em.get("enabled") and date.today().strftime("%A").lower() == em.get("weekday", "monday").lower():
+    if em.get("enabled"):
+        weekday = em.get("weekday", "monday").lower()
+        is_weekly_day = date.today().strftime("%A").lower() == weekday
+        want_daily = em.get("frequency", "daily").lower() == "daily"
         try:
-            notify.send_email(f"Weekly job summary — {today}", build_weekly_summary(cfg), cfg)
+            if digest_rows and want_daily:
+                subject, html = notify.build_digest_html(
+                    digest_rows, today, len(new_jobs), followups, cfg)
+                text = notify.build_digest_text(
+                    digest_rows, today, len(new_jobs), followups, cfg)
+                notify.send_email(f"{subject} — {today}", text, cfg, html=html)
+                log(f"Daily digest emailed ({len(digest_rows)} role(s)).")
+            elif is_weekly_day:
+                notify.send_email(f"Weekly job summary — {today}",
+                                  build_weekly_summary(cfg), cfg)
+                log("Weekly summary emailed.")
+            elif digest_rows:
+                log("Email not sent: frequency is not daily and today is not "
+                    f"{weekday}.")
+            else:
+                log("Email not sent: nothing new above the score threshold.")
         except Exception as e:
-            log(f"[warn] weekly email failed: {e}")
-    elif em.get("enabled"):
-        log(f"Email skipped (weekly digest sends on {em.get('weekday', 'monday')}).")
+            log(f"[warn] email failed: {e}")
+
+    # 8. Read her one-tap replies from the last digest and update the tracker.
+    #    Runs automatically so she never has to open a terminal, which was the
+    #    whole reason the tracker went unused.
+    if em.get("enabled") and em.get("check_replies", True):
+        try:
+            import importlib
+            inbox = importlib.import_module("tools.inbox")
+            actions = inbox.fetch_actions(cfg, unread_only=True)
+            known = {r["id"]: r for r in tracker.list_tracked()}
+            for _verb, tid, status, _subj, _addr in actions:
+                if tid in known and known[tid]["status"] != status:
+                    tracker.set_status(tid, status, notes="via one-tap email")
+                    log(f"Reply: #{tid} {known[tid]['title'][:40]} -> {status}")
+        except Exception as e:
+            log(f"[warn] reply check failed: {e}")
 
     if args.open:
         for job, *_ in digest_rows[:5]:

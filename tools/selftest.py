@@ -244,18 +244,103 @@ def test_multi_city(agent, Job, cfg):
     ck("chennai_aliases configured", bool(cfg.get("chennai_aliases")))
 
 
-def test_naukri_search_url(ap, cfg):
-    section("Naukri search mode (keyword mode ignored the keyword live)")
-    url = "https://www.naukri.com/program-manager-jobs-in-chennai?k=program%20manager&l=chennai"
-    payload = ap._actor_input("naukri", {"actor": "naukri", "searchUrl": url},
-                              {"apify_result_limit": 50})
-    ck("searchUrl passed through", payload.get("searchUrl") == url)
-    ck("searchUrl mode does not also send keywords", "keywords" not in payload)
-    ck("searchUrl mode keeps the limit", payload.get("limit") == 50)
+def test_naukri_payload(ap, cfg):
+    """The Naukri payload must only contain fields the actor really has.
 
-    kw = ap._actor_input("naukri", {"actor": "naukri", "keywords": "PM",
-                                    "location": "Chennai"}, {"apify_result_limit": 50})
-    ck("keyword mode still works as a fallback", kw.get("keywords") == "PM")
+    This replaces a test that asserted the opposite. The old one checked that a
+    `searchUrl` key was passed through unchanged — and it passed, because
+    _actor_input did pass it through. The actor simply has no such field, so it
+    ignored it and ran its own default search. Three paid runs returned Claims
+    Executive and Opt Recruiter in Gurugram while we asked for Program Manager
+    in Chennai.
+
+    A test can only assert that code does what it was written to do. It cannot
+    tell you the code is wrong about the outside world. So this one pins the
+    payload to the actor's documented schema instead.
+    """
+    section("Naukri payload matches the actor's real input schema")
+
+    # Documented inputs, from the actor's own input-schema page.
+    ALLOWED = {"keywords", "location", "sort", "wfhType", "jobAge", "experience",
+               "jobPostType", "limit", "urlParam"}
+
+    payload = ap._actor_input(
+        "naukri",
+        {"actor": "naukri", "keywords": "Program Manager", "location": "Chennai"},
+        {"apify_result_limit": 50})
+    unknown = sorted(set(payload) - ALLOWED)
+    ck("no invented input keys", not unknown, f"not in schema: {unknown}")
+    ck("keyword is actually sent", payload.get("keywords") == "Program Manager")
+    ck("location is actually sent", payload.get("location") == "Chennai")
+    ck("limit is sent", payload.get("limit") == 50)
+    ck("jobAge is a string", isinstance(payload.get("jobAge"), str), str(payload.get("jobAge")))
+    ck("wfhType is a list of strings",
+       isinstance(payload.get("wfhType"), list)
+       and all(isinstance(x, str) for x in payload["wfhType"]),
+       str(payload.get("wfhType")))
+    ck("office, remote and hybrid all requested",
+       set(payload.get("wfhType") or []) == {"0", "2", "3"},
+       str(payload.get("wfhType")))
+    ck("searchUrl is never sent", "searchUrl" not in payload)
+
+    # An empty query must still transmit a location, or the actor defaults to
+    # its own city and the location filter never sees Chennai.
+    bare = ap._actor_input("naukri", {"actor": "naukri"}, {"apify_result_limit": 50})
+    ck("bare query still sends a location", bool(bare.get("location")), str(bare))
+    ck("bare query sends no unknown keys",
+       not (set(bare) - ALLOWED), f"{sorted(set(bare) - ALLOWED)}")
+
+    # The other two actors, same rule.
+    li = ap._actor_input("linkedin", {"actor": "linkedin", "keywords": "PM",
+                                      "location": "Chennai"}, {"apify_result_limit": 50})
+    ck("linkedin sends keywords", li.get("keywords") == "PM")
+    ck("linkedin sends location", bool(li.get("location")))
+    ind = ap._actor_input("indeed", {"actor": "indeed", "keywords": "PM",
+                                     "location": "Chennai"}, {"apify_result_limit": 50})
+    ck("indeed sends title", ind.get("title") == "PM")
+    ck("indeed sends country", ind.get("country") == "in")
+
+    # No configured query may carry a key we do not send.
+    for q in cfg.get("apify_queries") or []:
+        key = q.get("actor", "linkedin")
+        built = ap._actor_input(key, q, cfg)
+        allowed = {"linkedin": {"keywords", "location", "datePosted", "limit",
+                                "titleInclude"},
+                   "indeed": {"title", "location", "country", "limit", "datePosted"},
+                   "naukri": ALLOWED}[key]
+        extra = sorted(set(built) - allowed)
+        ck(f"configured {key} query is schema-clean: {q.get('keywords', '')}",
+           not extra, f"extra: {extra}")
+
+
+def test_schema_guard(ap, cfg):
+    """The free pre-flight must refuse a payload the actor cannot accept."""
+    section("Schema guard catches silently-ignored inputs")
+    import types
+
+    # Stub the network call so this stays offline.
+    fake = {"keywords": {}, "location": {}, "_required": ["keywords"]}
+    orig = ap.actor_input_schema
+    ap.actor_input_schema = lambda *a, **k: fake
+    try:
+        ok, unknown, missing = ap.check_payload(
+            "valig/naukri-jobs-scraper", {"keywords": "PM", "searchUrl": "http://x"},
+            "token", label="naukri")
+        ck("bad key is detected", unknown == ["searchUrl"], str(unknown))
+        ck("bad payload is rejected", ok is False)
+        ck("missing required key is detected", missing == [], str(missing))
+
+        ok2, unknown2, _ = ap.check_payload(
+            "valig/naukri-jobs-scraper", {"keywords": "PM", "location": "Chennai"},
+            "token")
+        ck("good payload passes", ok2 is True and unknown2 == [], str(unknown2))
+
+        # No schema reachable -> must not block a working run.
+        ap.actor_input_schema = lambda *a, **k: None
+        ok3, _, _ = ap.check_payload("x/y", {"anything": 1}, "token")
+        ck("unverifiable payload is not blocked", ok3 is True)
+    finally:
+        ap.actor_input_schema = orig
 
 
 def test_resume_fit(llm, Job, resume, cfg):
@@ -362,9 +447,212 @@ def test_config(cfg, raw_cfg):
        "config.local.json" in (ROOT / ".gitignore").read_text())
 
 
+
+def test_email_actions(notify, cfg):
+    """One-tap replies must parse the way real mail clients mangle subjects."""
+    section("One-tap email actions")
+
+    # A plain subject, exactly as rendered into the mailto link.
+    ck("plain APPLIED", notify.parse_action("APPLIED 42") == ("APPLIED", 42))
+    ck("lowercase verb", notify.parse_action("applied 42") == ("APPLIED", 42))
+    ck("extra spaces", notify.parse_action("  APPLIED   42 ") == ("APPLIED", 42))
+
+    # Every mail client adds a reply prefix, in its own dialect.
+    for mangled in ("Re: APPLIED 42", "RE: APPLIED 42", "Re:  Re: APPLIED 42",
+                    "Fwd: APPLIED 42", "Re : APPLIED 42",
+                    "AW: APPLIED 42", "SV: APPLIED 42"):
+        ck(f"reply prefix: {mangled}",
+           notify.parse_action(mangled) == ("APPLIED", 42),
+           str(notify.parse_action(mangled)))
+
+    # The subject may carry a trailing title after the id.
+    ck("trailing text after id",
+       notify.parse_action("APPLIED 42 — Program Manager") == ("APPLIED", 42))
+
+    ck("all verbs parse",
+       all(notify.parse_action(f"{v} 7") == (v, 7) for v in notify.ACTIONS))
+    ck("unknown verb rejected", notify.parse_action("HELLO 42") is None)
+    ck("no id rejected", notify.parse_action("APPLIED") is None)
+    ck("empty rejected", notify.parse_action("") is None)
+    ck("None rejected", notify.parse_action(None) is None)
+    ck("ordinary email subject rejected",
+       notify.parse_action("Re: your order has shipped") is None)
+
+    # The link itself must be a mailto carrying the machine-readable subject,
+    # because the whole design depends on no server existing.
+    link = notify.action_link("her@example.com", "APPLIED", 42, "Program Manager")
+    ck("link is mailto", link.startswith("mailto:her@example.com?"))
+    ck("link carries the id", "APPLIED%2042" in link or "APPLIED 42" in link)
+    ck("no address -> no link", notify.action_link("", "APPLIED", 42) == "")
+
+    # A dead button is worse than no button.
+    body = notify.build_digest_html(
+        [], "2026-12-01", 0, [], {"email_digest": {"username": "a@b.com"}})
+    ck("empty digest renders", "Nothing new today" in body[0])
+
+    # Passwords must never be read out of the committed config file.
+    ck("config.json holds no email password",
+       not cfg.get("email_digest", {}).get("password"),
+       "a real password in config.json would be public")
+
+
+def test_email_credentials(notify, cfg):
+    """The password must resolve from the gitignored overlay, not config.json."""
+    section("Email credentials stay out of the public config")
+
+    base = {"email_digest": {"username": "me@gmail.com", "to": "her@yahoo.com",
+                             "password": ""}}
+    overlay = dict(base, smtp_password="app-password-here")
+    ck("password comes from overlay",
+       notify.credentials(overlay)["password"] == "app-password-here")
+    ck("empty password stays empty",
+       notify.credentials(base)["password"] == "")
+
+    # Sending must refuse rather than traceback when unconfigured.
+    ck("disabled digest does not send",
+       notify.send_email("s", "t", {"email_digest": {"enabled": False}}) is False)
+    ck("enabled but unconfigured does not send",
+       notify.send_email("s", "t", {"email_digest": {"enabled": True}}) is False)
+
+
+def test_tailor_prompt(llm, Job):
+    """tailor_job must not blow up on an undefined prompt.
+
+    It did, for the entire life of the project: TAILOR_SYSTEM was referenced at
+    the call site and defined nowhere, so every call raised NameError,
+    job_agent logged a warning and wrote "LLM unavailable" into all five files
+    of every packet. The test suite stayed green because nothing asserted the
+    function could be called at all.
+    """
+    section("Tailoring prompt exists and is callable")
+    ck("TAILOR_SYSTEM is defined", hasattr(llm, "TAILOR_SYSTEM"))
+    ck("TAILOR_SYSTEM is substantial", len(getattr(llm, "TAILOR_SYSTEM", "")) > 500)
+
+    class Fake:
+        def __init__(self):
+            self.seen = []
+        def chat(self, system, user, json_mode=False):
+            self.seen.append((system, user))
+            return json.dumps({
+                "cover_letter": "A real letter about the role.",
+                "resume_tweaks": "- lead with core banking",
+                "tailored_resume": "SANGEETHA SELVAM",
+                "interview_prep": "Q: tell me about Flexcube",
+                "outreach_note": "Hello.",
+            })
+
+    fake = Fake()
+    out = llm.tailor_job(
+        fake, "RESUME TEXT",
+        Job("1", "Program Manager", "Citibank", "Chennai", False,
+            "u", "Flexcube core banking programme", "t"))
+    ck("tailor_job returns without raising", bool(out))
+    ck("all five keys returned", set(out) == {
+        "cover_letter", "resume_tweaks", "tailored_resume",
+        "interview_prep", "outreach_note"}, str(sorted(out)))
+    ck("prompt was actually sent", fake.seen and fake.seen[0][0] == llm.TAILOR_SYSTEM)
+
+    # The prompt must carry the constraints, not just exist.
+    prompt = llm.TAILOR_SYSTEM.lower()
+    ck("prompt forbids invention", "not" in prompt and "invent" in prompt)
+    ck("prompt mentions the career break", "career break" in prompt)
+    ck("prompt forbids apologising for it", "apolog" in prompt)
+
+
+def test_quality_qc(quality, cfg):
+    """The QC pass must catch fabrication and generic writing."""
+    section("Quality control on generated material")
+    import tempfile
+
+    facts = quality.load_facts()
+    ck("facts.json loads", bool(facts.get("employers")))
+    ck("facts lists her employers",
+       any(e["name"] == "CitiBank" for e in facts["employers"]))
+    ck("facts has a blacklist", len(facts.get("facts_false", [])) > 20)
+
+    def packet(cover, tailored="", tweaks="ok"):
+        d = tempfile.mkdtemp()
+        meta = {"title": "Program Manager", "company": "Citibank"}
+        (Path(d) / "job.json").write_text(json.dumps(meta))
+        (Path(d) / "cover_letter.txt").write_text(cover)
+        (Path(d) / "tailored_resume.txt").write_text(tailored or cover)
+        (Path(d) / "resume_tweaks.txt").write_text(tweaks)
+        (Path(d) / "interview_prep.txt").write_text("Q and A " * 20)
+        (Path(d) / "outreach_note.txt").write_text("Hello there.")
+        return Path(d)
+
+    # Realistic input: a cover letter, and a tailored resume that keeps her
+    # history intact. A tailored resume that dropped seven employers *should*
+    # fail — resuming only the current job is the failure being tested for.
+    good_letter = (
+        "Citibank needs a program manager who has run Flexcube core banking, "
+        "which is what I did there from 2020 to 2024, and before that for banks "
+        "across Singapore and Brunei at PicMon. I have led teams through full "
+        "cycle implementations, managed P&L and budgets, and built the data "
+        "warehouse reporting this role depends on using Tableau and Teradata. "
+        "I am based in Chennai and available to start.")
+    good_resume = (
+        "SANGEETHA SELVAM\nChennai, Tamil Nadu\n\n"
+        "CitiBank - Vice President Program Manager IT, 2020 - 2024\n"
+        "Merit Software Services - Senior Manager Projects IT, 2019 - 2020\n"
+        "Fidelity Investments - Senior Manager BI and Analytics, 2018 - 2019\n"
+        "TE Connectivity - Senior Business Intelligence Manager, 2016 - 2017\n"
+        "Overstock.com - Business Intelligence Lead, 2010 - 2015\n"
+        "Satyam Computers - Project Manager, 2007 - 2010\n"
+        "PicMon Financial Services - Business Intelligence Consultant, 2000 - 2005\n")
+    good = good_letter
+
+    rep = quality.review_packet(packet(good, tailored=good_resume), facts)
+    ck("honest packet passes", rep["ok"], str(rep["problems"]))
+    ck("honest packet has no invented claims", not rep["problems"])
+    ck("specificity detects the company", rep["specificity"].get("names the company"))
+
+    # An invented skill is the failure mode that destroys an interview.
+    bad = good + " I am also an AWS and Kubernetes expert with Snowflake."
+    rep2 = quality.review_packet(packet(bad, tailored=good_resume), facts)
+    ck("invented skills are caught", not rep2["ok"], str(rep2["problems"]))
+    ck("AWS is flagged",
+       any("AWS" in p for p in rep2["problems"]), str(rep2["problems"]))
+
+    # An employer she never worked for.
+    bad2 = good + "\nTCS 2015 - 2018 Program Manager\n"
+    rep3 = quality.review_packet(packet(bad2, tailored=good_resume), facts)
+    ck("unknown employer is caught",
+       any("not on her record" in p for p in rep3["problems"]),
+       str(rep3["problems"]))
+
+    # The career break must never be framed as a weakness.
+    bad3 = good + " Unfortunately I had to stop working in 2024 and have a gap."
+    rep4 = quality.review_packet(packet(bad3, tailored=good_resume), facts)
+    ck("bad career-break framing is caught",
+       any("career break" in p for p in rep4["problems"]), str(rep4["problems"]))
+
+    # The placeholder that shipped for the whole project.
+    rep5 = quality.review_packet(
+        packet("LLM unavailable — write a short cover note manually."), facts)
+    ck("placeholder packet fails", not rep5["ok"])
+    ck("placeholder is named as the problem",
+       any("placeholder" in p for p in rep5["problems"]), str(rep5["problems"]))
+
+    # A letter that names no employer and no role is generic, not wrong.
+    rep6 = quality.review_packet(
+        packet("I am a hard worker with 22 years of experience.",
+               tailored=good_resume), facts)
+    ck("generic letter warns", bool(rep6["warnings"]), str(rep6["warnings"]))
+
+    # Tailoring must not quietly drop her history.
+    rep7 = quality.review_packet(
+        packet(good, tailored="SANGEETHA SELVAM\nProgram Manager"), facts)
+    ck("dropped employers are caught",
+       any("missing employer" in p for p in rep7["problems"]), str(rep7["problems"]))
+
+
+
 def main():
     import job_agent
     import llm
+    import notify
+    import quality
     import sources.apify_jobs as ap
     import sources.jooble as jooble
     from sources import Job
@@ -380,7 +668,12 @@ def main():
     test_apify_run_path(ap)
     test_location_filter(job_agent, Job, cfg)
     test_multi_city(job_agent, Job, cfg)
-    test_naukri_search_url(ap, cfg)
+    test_naukri_payload(ap, cfg)
+    test_schema_guard(ap, cfg)
+    test_email_actions(notify, cfg)
+    test_email_credentials(notify, cfg)
+    test_tailor_prompt(llm, Job)
+    test_quality_qc(quality, cfg)
     test_resume_fit(llm, Job, resume, cfg)
     test_title_filter(job_agent, Job, cfg)
     test_jooble(jooble, cfg)

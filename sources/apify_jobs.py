@@ -116,30 +116,40 @@ def _actor_input(actor_key, query, cfg):
         return payload
 
     if actor_key == "naukri":
-        # valig/naukri-jobs-scraper. wfhType: 0=office, 2=remote, 3=hybrid.
+        # valig/naukri-jobs-scraper.
         #
-        # searchUrl takes precedence over keywords/location. This matters: a
-        # live test sent keywords="Program Manager" + location="Chennai" and
-        # Naukri returned a general Chennai feed (Supply Planner, Mechanical
-        # Engineer, R2R Director) — the keyword was not applied at all. A real
-        # search URL carries the filters Naukri actually honours.
-        if query.get("searchUrl"):
-            payload = {
-                "searchUrl": query["searchUrl"],
-                "sort": query.get("sort", "f"),
-                "limit": limit,
-            }
-            return payload
-
+        # The ONLY documented inputs are: keywords, location, sort, wfhType,
+        # jobAge, experience, jobPostType, limit, urlParam. There is no
+        # searchUrl field.
+        #
+        # Three live runs were wasted on that mistake. We were sending
+        # {"searchUrl": ..., "sort": "f", "limit": N} — the actor ignored the
+        # unknown key and fell back to its own default search, which is why the
+        # results came back as Claims Executive / Opt Recruiter / Post Sales
+        # Executive in Gurugram, Hyderabad and Kolkata when we had asked for
+        # Program Manager in Chennai. Neither the keyword NOR the location was
+        # ever transmitted.
+        #
+        # A search URL can still be supplied, but only through urlParam[], as
+        # individual query-string parameters — see search_url_to_params().
         payload = {
             "keywords": query.get("keywords", ""),
             "location": query.get("location", "Chennai"),
-            "sort": query.get("sort", "f"),   # sort by date — newest first
-            "jobAge": str(query.get("jobAge", "7")),
+            "sort": query.get("sort", "f"),      # r = relevance, f = freshness
+            "jobAge": str(query.get("jobAge", "30")),
             "limit": limit,
         }
-        if query.get("wfhType"):
-            payload["wfhType"] = query["wfhType"]
+        # wfhType: 0 = office, 2 = remote, 3 = hybrid. She will take Chennai
+        # office or Remote-India, and hybrid is worth seeing, so all three.
+        payload["wfhType"] = [str(x) for x in query.get("wfhType", ["0", "2", "3"])]
+        # Company postings only by default: consultants repost the same role at
+        # a markup and often hide the employer.
+        if query.get("jobPostType"):
+            payload["jobPostType"] = [str(x) for x in query["jobPostType"]]
+        if query.get("experience") is not None:
+            payload["experience"] = int(query["experience"])
+        if query.get("urlParam"):
+            payload["urlParam"] = query["urlParam"]
         return payload
 
     # valig/indeed-jobs-scraper. ISO country code, lowercase in their example.
@@ -258,6 +268,59 @@ def _parse(actor_key, rows, query):
     return jobs
 
 
+def actor_input_schema(actor_id, token, timeout=30):
+    """Fetch the actor's declared input schema. Free — no run is started.
+
+    Returns a dict of {property_name: spec} plus a "_required" list, or None if
+    the call fails. Used to catch misspelled inputs before paying for a run.
+    """
+    try:
+        r = requests.get(f"{API}/acts/{actor_id.replace('/', '~')}/input-schema",
+                         params={"token": token}, timeout=timeout)
+        if r.status_code != 200:
+            return None
+        schema = r.json().get("data") or {}
+    except Exception:
+        return None
+    props = schema.get("properties")
+    if not isinstance(props, dict):
+        return None
+    props = dict(props)
+    props["_required"] = list(schema.get("required") or [])
+    return props
+
+
+def check_payload(actor_id, payload, token, label=""):
+    """Warn about payload keys the actor does not accept.
+
+    This exists because of a real, expensive mistake: the Naukri actor was sent
+    {"searchUrl": ...}, a field it does not have. Apify silently ignores unknown
+    input keys, so the run SUCCEEDED and returned data — just data from the
+    actor's own default search. Three paid runs produced generic Chennai job
+    feeds (Claims Executive, Opt Recruiter) before anyone suspected the payload.
+
+    Silently-ignored input is the worst kind of bug: it looks like it works.
+    Returns (ok, unknown_keys, missing_required).
+    """
+    props = actor_input_schema(actor_id, token)
+    if props is None:
+        return True, [], []      # cannot verify; do not block a working run
+    known = set(props) - {"_required"}
+    unknown = sorted(k for k in payload if k not in known)
+    missing = sorted(k for k in props["_required"] if k not in payload)
+    if unknown or missing:
+        name = label or actor_id
+        if unknown:
+            print(f"[apify] {name}: actor does NOT accept these input keys: "
+                  f"{', '.join(unknown)}")
+        if missing:
+            print(f"[apify] {name}: missing required input keys: "
+                  f"{', '.join(missing)}")
+        if unknown:
+            print(f"[apify] valid keys are: {', '.join(sorted(known))}")
+    return (not unknown and not missing), unknown, missing
+
+
 def _start_run(actor_id, payload, token):
     """Start an actor run. Returns the run object from Apify."""
     r = requests.post(f"{API}/acts/{actor_id.replace('/', '~')}/runs",
@@ -333,6 +396,14 @@ def fetch(config):
             continue
 
         payload = _actor_input(actor_key, query, config)
+        # Free guard: verify the actor actually declares these inputs before
+        # spending anything. Catches misspelled fields, which Apify otherwise
+        # ignores in silence while still reporting the run as SUCCEEDED.
+        ok, unknown, _ = check_payload(actor_id, payload, token, label=actor_key)
+        if not ok and not config.get("apify_ignore_schema_warnings"):
+            print(f"[apify] SKIPPING {actor_key} run: payload contains inputs the "
+                  f"actor does not accept. Fix config.json apify_queries.")
+            continue
         try:
             run = _start_run(actor_id, payload, token)
         except RuntimeError as e:
@@ -390,11 +461,10 @@ if __name__ == "__main__":
             print(f"  ${r['usd']:.3f}  {r['results']:3} results  {r['actor']}")
     print("\nConfigured searches:")
     for q in cfg.get("apify_queries") or []:
-        if q.get("searchUrl"):
-            # Show the meaningful part of the URL, not the whole thing.
-            from urllib.parse import unquote
-            tail = unquote(q["searchUrl"]).split("naukri.com/")[-1]
-            print(f"  [{q.get('actor','naukri'):8}] {tail[:70]}")
-        else:
-            print(f"  [{q.get('actor','linkedin'):8}] {q.get('keywords',''):34} "
-                  f"{q.get('location','')}")
+        print(f"  [{q.get('actor','linkedin'):8}] {q.get('keywords',''):30} "
+              f"{q.get('location','')}")
+    searches = cfg.get("apify_queries") or []
+    if searches:
+        print("\nValidate these against each actor's real input schema "
+              "(free, no run):")
+        print("  py tools/test_apify.py --schema")

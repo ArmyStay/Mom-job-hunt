@@ -405,9 +405,38 @@ Two channels, both free:
 | **Weekly email** | Every Monday (configurable) | Top matches of the week + follow-up reminders, at sangeet05@yahoo.com |
 | **GitHub Pages** | Updated after every run | Phone-friendly page she can open anytime — latest digest + archive |
 
-**Email setup:** use any SMTP account as sender (e.g. your Gmail with an app
-password: Google Account → Security → App passwords), mom's Yahoo as
-recipient. Set `email_digest.enabled: true` in `config.json`.
+**Email setup:** any SMTP account can be the sender (e.g. your Gmail with an
+app password: Google Account → Security → App passwords), mom's Yahoo as
+recipient. Set `email_digest.enabled: true` in `config.json`, but **the password
+itself goes in the gitignored `config.local.json`** as `"smtp_password"`.
+`config.json` is public, so a password placed there is permanent.
+
+Test it without running the pipeline:
+
+```powershell
+py tools/test_email.py --sample   # a real digest with three fake jobs
+```
+
+Every role carries **I applied** / **Not for me** buttons — `mailto:` replies
+with a pre-filled subject. `py tools/inbox.py --apply` reads them and updates
+the tracker, so she never has to touch a terminal.
+
+## Quality control on generated material
+
+A prompt that says "never invent facts" is a request, not a guarantee. Every
+packet is checked against `facts.json` — a hand-verified sheet from
+`resume.txt` — before she sees it.
+
+```powershell
+py quality.py packets/<dir>       # one packet
+py quality.py --all               # every packet
+```
+
+It flags invented skills and employers, a tailored resume that dropped real
+jobs, career-break language that diminishes her, placeholder output, and a
+cover letter that never names the company. A failing packet is marked
+`qc_failed` and the email says **"needs a check"** rather than presenting it as
+ready.
 
 **Pages setup:** repo Settings → Pages → source: `docs/` on the branch you
 push. The agent regenerates `docs/` and pushes it after each run

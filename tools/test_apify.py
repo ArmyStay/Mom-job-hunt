@@ -2,10 +2,18 @@
 """Verify the Apify token and do one deliberately tiny paid run.
 
     python tools/test_apify.py              # check the token only (free)
+    python tools/test_apify.py --schema     # validate every query, free
     python tools/test_apify.py --run        # one Naukri run, 5 results
 
 The --run step COSTS MONEY (a few tenths of a cent) because Apify charges per
 result. Nothing runs without the flag.
+
+--schema is free and needs no run: it fetches each actor's declared input schema
+and checks that every key we send is one the actor actually accepts. This exists
+because the Naukri payload once carried a "searchUrl" field the actor does not
+have. Apify ignores unknown input keys without complaint, so the run SUCCEEDED
+and returned real jobs — just from the actor's default search instead of ours.
+Three paid runs were spent on generic feeds before that was caught.
 
 Why Naukri for the test: it is the actor that matters most (it is the only
 source carrying TCS, Infosys, Wipro, HCLTech, LTIMindtree and Cognizant Chennai
@@ -84,22 +92,57 @@ def main():
               f"(5 results + actor start fee).")
         return 0
 
+    # ── free payload validation, no run started ──────────────────────────────
+    if "--schema" in sys.argv:
+        print("\n" + "=" * 60)
+        print("VALIDATING CONFIGURED QUERIES AGAINST ACTOR INPUT SCHEMAS")
+        print("(free — no actor run is started)")
+        print("=" * 60)
+        actors = dict(ap.DEFAULT_ACTORS)
+        actors.update(cfg.get("apify_actors") or {})
+        bad = 0
+        for q in cfg.get("apify_queries") or []:
+            key = q.get("actor", "linkedin")
+            actor_id = actors.get(key)
+            if not actor_id:
+                print(f"  unknown actor '{key}'")
+                bad += 1
+                continue
+            payload = ap._actor_input(key, q, cfg)
+            ok, unknown, missing = ap.check_payload(
+                actor_id, payload, token,
+                label=f"{key}: {q.get('keywords', '')[:28]}")
+            if ok:
+                print(f"  ok   [{key:8}] {q.get('keywords', '')[:30]:32} "
+                      f"-> {', '.join(sorted(payload))}")
+            else:
+                bad += 1
+        print(f"\n{len(cfg.get('apify_queries') or []) - bad} of "
+              f"{len(cfg.get('apify_queries') or [])} queries are valid.")
+        if bad:
+            print("Fix the queries above before running --run, or the actor will")
+            print("silently ignore the bad keys and return its default search.")
+        return 0 if bad == 0 else 1
+
     print("\n" + "=" * 60)
     print("RUNNING ONE NAUKRI SEARCH — 5 results, will cost ~$0.02")
     print("=" * 60)
 
-    # A real Naukri search URL. The keyword-only mode was tested live and
-    # returned a general Chennai feed — the keyword was ignored. A search URL
-    # carries the filters Naukri actually honours.
-    NAUKRI_URL = ("https://www.naukri.com/program-manager-jobs-in-chennai"
-                  "?k=program%20manager&l=chennai&jobAge=30")
-
-    query = {"actor": "naukri", "searchUrl": NAUKRI_URL}
-    if "--keywords" in sys.argv:
-        # Compare modes: this is the variant that failed the first time.
-        query = {"actor": "naukri", "keywords": "Program Manager",
-                 "location": "Chennai", "jobAge": "30", "wfhType": ["0", "2", "3"]}
-        print("MODE: keyword search (the one that returned a general feed)")
+    # Documented inputs only: keywords, location, sort, wfhType, jobAge, limit.
+    # There is no searchUrl field on this actor — see sources/apify_jobs.py.
+    query = {
+        "actor": "naukri",
+        "keywords": "Program Manager",
+        "location": "Chennai",
+        "sort": "f",
+        "jobAge": "30",
+        "wfhType": ["0", "2", "3"],
+        "jobPostType": ["1"],
+    }
+    payload = ap._actor_input("naukri", query, cfg)
+    print("Payload being sent:")
+    for k, v in payload.items():
+        print(f"  {k:12} {v}")
 
     test_cfg = dict(cfg)
     test_cfg.update({
@@ -147,16 +190,30 @@ def main():
         print(f"  {'PASS  ' if ok else 'reject'} {j.title[:38]:40} {j.location[:26]:28} {reason}")
 
     relevance = passed / len(jobs) if jobs else 0
+
+    # Did the search actually honour our keyword? If none of the returned
+    # titles contains a word of it, the actor ignored the input and served its
+    # own default feed — the exact failure mode this tool exists to catch.
+    want = [w.lower() for w in query["keywords"].split() if len(w) > 3]
+    if want:
+        honoured = sum(
+            1 for j in jobs
+            if any(w in (j.title or "").lower() for w in want))
+        print(f"\nKeyword check: {honoured} of {len(jobs)} titles contain a word "
+              f"from {query['keywords']!r}.")
+        if honoured == 0:
+            print("  -> the actor IGNORED the keyword and returned its own default")
+            print("     search. Do not spend more runs; report this.")
+            return 1
+
     print(f"\n{passed} of {len(jobs)} would reach the digest ({relevance:.0%}).")
-    if relevance < 0.4:
-        print("\nThat is low. It means the SEARCH is not returning Program Manager")
-        print("roles, not that the filter is too strict. Check the titles above:")
-        print("  - mostly Supply Planner / Mechanical Engineer / accountant titles")
-        print("    -> Naukri is returning a general city feed; the keyword is ignored")
-        print("  - mostly on-target titles but rejected")
-        print("    -> the filter needs widening instead")
-        print("\nRe-run with --keywords to compare the two search modes.")
-    print("\nIf the fields above look right, you are set up. Run:")
+    if relevance < 0.5:
+        print("\nLow relevance. Read the titles above before changing any filter:")
+        print("  - on-target titles but rejected -> the filter is too narrow")
+        print("  - off-target titles returned    -> the SEARCH is wrong, not the")
+        print("    filter. The keyword reached the actor but Naukri's own index is")
+        print("    ranking loosely; try a narrower keyword or location 'India'.")
+    print("\nIf the payload, titles and locations above all look right, run:")
     print("  py job_agent.py --dry-run")
     return 0
 
