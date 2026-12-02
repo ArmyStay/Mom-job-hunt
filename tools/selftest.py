@@ -244,18 +244,103 @@ def test_multi_city(agent, Job, cfg):
     ck("chennai_aliases configured", bool(cfg.get("chennai_aliases")))
 
 
-def test_naukri_search_url(ap, cfg):
-    section("Naukri search mode (keyword mode ignored the keyword live)")
-    url = "https://www.naukri.com/program-manager-jobs-in-chennai?k=program%20manager&l=chennai"
-    payload = ap._actor_input("naukri", {"actor": "naukri", "searchUrl": url},
-                              {"apify_result_limit": 50})
-    ck("searchUrl passed through", payload.get("searchUrl") == url)
-    ck("searchUrl mode does not also send keywords", "keywords" not in payload)
-    ck("searchUrl mode keeps the limit", payload.get("limit") == 50)
+def test_naukri_payload(ap, cfg):
+    """The Naukri payload must only contain fields the actor really has.
 
-    kw = ap._actor_input("naukri", {"actor": "naukri", "keywords": "PM",
-                                    "location": "Chennai"}, {"apify_result_limit": 50})
-    ck("keyword mode still works as a fallback", kw.get("keywords") == "PM")
+    This replaces a test that asserted the opposite. The old one checked that a
+    `searchUrl` key was passed through unchanged — and it passed, because
+    _actor_input did pass it through. The actor simply has no such field, so it
+    ignored it and ran its own default search. Three paid runs returned Claims
+    Executive and Opt Recruiter in Gurugram while we asked for Program Manager
+    in Chennai.
+
+    A test can only assert that code does what it was written to do. It cannot
+    tell you the code is wrong about the outside world. So this one pins the
+    payload to the actor's documented schema instead.
+    """
+    section("Naukri payload matches the actor's real input schema")
+
+    # Documented inputs, from the actor's own input-schema page.
+    ALLOWED = {"keywords", "location", "sort", "wfhType", "jobAge", "experience",
+               "jobPostType", "limit", "urlParam"}
+
+    payload = ap._actor_input(
+        "naukri",
+        {"actor": "naukri", "keywords": "Program Manager", "location": "Chennai"},
+        {"apify_result_limit": 50})
+    unknown = sorted(set(payload) - ALLOWED)
+    ck("no invented input keys", not unknown, f"not in schema: {unknown}")
+    ck("keyword is actually sent", payload.get("keywords") == "Program Manager")
+    ck("location is actually sent", payload.get("location") == "Chennai")
+    ck("limit is sent", payload.get("limit") == 50)
+    ck("jobAge is a string", isinstance(payload.get("jobAge"), str), str(payload.get("jobAge")))
+    ck("wfhType is a list of strings",
+       isinstance(payload.get("wfhType"), list)
+       and all(isinstance(x, str) for x in payload["wfhType"]),
+       str(payload.get("wfhType")))
+    ck("office, remote and hybrid all requested",
+       set(payload.get("wfhType") or []) == {"0", "2", "3"},
+       str(payload.get("wfhType")))
+    ck("searchUrl is never sent", "searchUrl" not in payload)
+
+    # An empty query must still transmit a location, or the actor defaults to
+    # its own city and the location filter never sees Chennai.
+    bare = ap._actor_input("naukri", {"actor": "naukri"}, {"apify_result_limit": 50})
+    ck("bare query still sends a location", bool(bare.get("location")), str(bare))
+    ck("bare query sends no unknown keys",
+       not (set(bare) - ALLOWED), f"{sorted(set(bare) - ALLOWED)}")
+
+    # The other two actors, same rule.
+    li = ap._actor_input("linkedin", {"actor": "linkedin", "keywords": "PM",
+                                      "location": "Chennai"}, {"apify_result_limit": 50})
+    ck("linkedin sends keywords", li.get("keywords") == "PM")
+    ck("linkedin sends location", bool(li.get("location")))
+    ind = ap._actor_input("indeed", {"actor": "indeed", "keywords": "PM",
+                                     "location": "Chennai"}, {"apify_result_limit": 50})
+    ck("indeed sends title", ind.get("title") == "PM")
+    ck("indeed sends country", ind.get("country") == "in")
+
+    # No configured query may carry a key we do not send.
+    for q in cfg.get("apify_queries") or []:
+        key = q.get("actor", "linkedin")
+        built = ap._actor_input(key, q, cfg)
+        allowed = {"linkedin": {"keywords", "location", "datePosted", "limit",
+                                "titleInclude"},
+                   "indeed": {"title", "location", "country", "limit", "datePosted"},
+                   "naukri": ALLOWED}[key]
+        extra = sorted(set(built) - allowed)
+        ck(f"configured {key} query is schema-clean: {q.get('keywords', '')}",
+           not extra, f"extra: {extra}")
+
+
+def test_schema_guard(ap, cfg):
+    """The free pre-flight must refuse a payload the actor cannot accept."""
+    section("Schema guard catches silently-ignored inputs")
+    import types
+
+    # Stub the network call so this stays offline.
+    fake = {"keywords": {}, "location": {}, "_required": ["keywords"]}
+    orig = ap.actor_input_schema
+    ap.actor_input_schema = lambda *a, **k: fake
+    try:
+        ok, unknown, missing = ap.check_payload(
+            "valig/naukri-jobs-scraper", {"keywords": "PM", "searchUrl": "http://x"},
+            "token", label="naukri")
+        ck("bad key is detected", unknown == ["searchUrl"], str(unknown))
+        ck("bad payload is rejected", ok is False)
+        ck("missing required key is detected", missing == [], str(missing))
+
+        ok2, unknown2, _ = ap.check_payload(
+            "valig/naukri-jobs-scraper", {"keywords": "PM", "location": "Chennai"},
+            "token")
+        ck("good payload passes", ok2 is True and unknown2 == [], str(unknown2))
+
+        # No schema reachable -> must not block a working run.
+        ap.actor_input_schema = lambda *a, **k: None
+        ok3, _, _ = ap.check_payload("x/y", {"anything": 1}, "token")
+        ck("unverifiable payload is not blocked", ok3 is True)
+    finally:
+        ap.actor_input_schema = orig
 
 
 def test_resume_fit(llm, Job, resume, cfg):
@@ -380,7 +465,8 @@ def main():
     test_apify_run_path(ap)
     test_location_filter(job_agent, Job, cfg)
     test_multi_city(job_agent, Job, cfg)
-    test_naukri_search_url(ap, cfg)
+    test_naukri_payload(ap, cfg)
+    test_schema_guard(ap, cfg)
     test_resume_fit(llm, Job, resume, cfg)
     test_title_filter(job_agent, Job, cfg)
     test_jooble(jooble, cfg)

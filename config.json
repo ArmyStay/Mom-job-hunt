@@ -288,31 +288,108 @@
   "apify_queries": [
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/program-manager-jobs-in-chennai?k=Program%20Manager&l=chennai&jobAge=7"
+      "keywords": "Program Manager",
+      "location": "Chennai",
+      "sort": "f",
+      "jobAge": "30",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ],
+      "jobPostType": [
+        "1"
+      ]
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/delivery-manager-jobs-in-chennai?k=Delivery%20Manager&l=chennai&jobAge=7"
+      "keywords": "Delivery Manager",
+      "location": "Chennai",
+      "sort": "f",
+      "jobAge": "30",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ],
+      "jobPostType": [
+        "1"
+      ]
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/delivery-head-jobs-in-chennai?k=Delivery%20Head&l=chennai&jobAge=7"
+      "keywords": "Delivery Head",
+      "location": "Chennai",
+      "sort": "f",
+      "jobAge": "30",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ],
+      "jobPostType": [
+        "1"
+      ]
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/senior-project-manager-jobs-in-chennai?k=Senior%20Project%20Manager&l=chennai&jobAge=7"
+      "keywords": "Senior Project Manager",
+      "location": "Chennai",
+      "sort": "f",
+      "jobAge": "30",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ],
+      "jobPostType": [
+        "1"
+      ]
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/project-manager-banking-jobs-in-chennai?k=Project%20Manager%20Banking&l=chennai&jobAge=7"
+      "keywords": "Project Manager Banking",
+      "location": "Chennai",
+      "sort": "f",
+      "jobAge": "30",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ],
+      "jobPostType": [
+        "1"
+      ]
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/vp-delivery-jobs-in-chennai?k=VP%20Delivery&l=chennai&jobAge=7"
+      "keywords": "VP Delivery",
+      "location": "Chennai",
+      "sort": "f",
+      "jobAge": "30",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ],
+      "jobPostType": [
+        "1"
+      ]
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/pmo-lead-jobs-in-chennai?k=PMO%20Lead&l=chennai&jobAge=7"
+      "keywords": "PMO Lead",
+      "location": "Chennai",
+      "sort": "f",
+      "jobAge": "30",
+      "wfhType": [
+        "0",
+        "2",
+        "3"
+      ],
+      "jobPostType": [
+        "1"
+      ]
     },
     {
       "actor": "linkedin",
@@ -337,14 +414,14 @@
       "keywords": "Program Manager",
       "location": "Chennai",
       "country": "in",
-      "datePosted": "7"
+      "datePosted": "30"
     },
     {
       "actor": "indeed",
       "keywords": "Delivery Manager",
       "location": "Chennai",
       "country": "in",
-      "datePosted": "7"
+      "datePosted": "30"
     }
   ],
   "_apify_note": "Actors: valig/{naukri,linkedin,indeed}-jobs-scraper. Free-plan store prices 0.04c / 0.01c / 0.04c per result. 3 runs per pipeline run; queries rotate. Token goes in config.local.json.",
@@ -381,5 +458,6 @@
     "backend executive|chat\\s*&"
   ],
   "profile_file": "profile.json",
-  "apify_null_titles_are_not_jobs": "valig/naukri-jobs-scraper returns decorative tiles with null title AND null url (e.g. 'Top companies hiring in Chennai'). Those are now dropped by the parser."
+  "apify_null_titles_are_not_jobs": "valig/naukri-jobs-scraper returns decorative tiles with null title AND null url (e.g. 'Top companies hiring in Chennai'). Those are now dropped by the parser.",
+  "apify_note": "Naukri's actor has no searchUrl field; searches use keywords + location, which ARE documented inputs. A missing keyword is ignored silently by Apify, so fetch() validates payloads against the actor's live input schema before spending."
 }
