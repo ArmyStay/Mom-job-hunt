@@ -254,6 +254,10 @@ def credentials(cfg):
     password = (em.get("password")            # legacy; may be in config.json
                 or cfg.get("smtp_password", "")
                 or cfg.get("email_password", ""))
+    # Google displays app passwords as "abcd efgh ijkl mnop". The spaces are
+    # cosmetic and the real secret has none, but people paste them as shown.
+    if password:
+        password = password.replace(" ", "")
     return {
         "host": em.get("smtp_host", "smtp.gmail.com"),
         "port": int(em.get("smtp_port", 587)),
@@ -304,9 +308,19 @@ def send_email(subject, text, cfg, html=None):
         msg.add_alternative(html, subtype="html")
 
     ctx = ssl.create_default_context()
-    with smtplib.SMTP(cred["host"], cred["port"], timeout=45) as s:
-        s.starttls(context=ctx)
-        s.login(cred["user"], cred["password"])
-        s.send_message(msg)
+    port = cred["port"]
+    # 465 is implicit TLS, not STARTTLS. A corporate firewall or ISP that blocks
+    # 587 will fail with "connection unexpectedly closed", and 465 is the usual
+    # way around it — so honour whichever port is configured rather than always
+    # doing STARTTLS.
+    if port == 465:
+        with smtplib.SMTP_SSL(cred["host"], port, timeout=45, context=ctx) as s:
+            s.login(cred["user"], cred["password"])
+            s.send_message(msg)
+    else:
+        with smtplib.SMTP(cred["host"], port, timeout=45) as s:
+            s.starttls(context=ctx)
+            s.login(cred["user"], cred["password"])
+            s.send_message(msg)
     print("[email] sent")
     return True
