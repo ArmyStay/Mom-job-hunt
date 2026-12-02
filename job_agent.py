@@ -515,6 +515,22 @@ def main():
         except Exception as e:
             log(f"[warn] email failed: {e}")
 
+    # 8. Read her one-tap replies from the last digest and update the tracker.
+    #    Runs automatically so she never has to open a terminal, which was the
+    #    whole reason the tracker went unused.
+    if em.get("enabled") and em.get("check_replies", True):
+        try:
+            import importlib
+            inbox = importlib.import_module("tools.inbox")
+            actions = inbox.fetch_actions(cfg, unread_only=True)
+            known = {r["id"]: r for r in tracker.list_tracked()}
+            for _verb, tid, status, _subj, _addr in actions:
+                if tid in known and known[tid]["status"] != status:
+                    tracker.set_status(tid, status, notes="via one-tap email")
+                    log(f"Reply: #{tid} {known[tid]['title'][:40]} -> {status}")
+        except Exception as e:
+            log(f"[warn] reply check failed: {e}")
+
     if args.open:
         for job, *_ in digest_rows[:5]:
             webbrowser.open(job.url)

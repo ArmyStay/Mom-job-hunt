@@ -385,30 +385,84 @@ which field is missing — instead of making up a number.
 
 ---
 
-## Step 14 — Weekly email (if you skip the web page)
+## Step 14 — The daily email
 
-Send her a summary every Monday without any public hosting.
+This is how she actually hears about a job. The agent emails her whenever it
+finds something above the score threshold — daily by default, not weekly.
 
-You need a Gmail **app password** (not her normal password):
-1. Google Account → Security → 2-Step Verification (must be on)
+**⚠️ The password does NOT go in `config.json`.** That file is committed to a
+public GitHub repo, so anything in it is public forever, even if a later commit
+deletes the line. The password goes in `config.local.json`, which is gitignored.
+
+### 1. Get a Gmail App Password
+
+1. Google Account → Security → turn on **2-Step Verification** (required)
 2. Search "App passwords" → create one for "Mail"
 3. Copy the 16-character code
 
-Then in `config.json`:
+Your normal Gmail password will **not** work. That is deliberate on Google's
+side.
+
+### 2. Put the password in `config.local.json`
+
+Create this file in the repo root (it is gitignored — check with
+`py settings.py`):
+
+```json
+{
+  "smtp_password": "the 16 character app password"
+}
+```
+
+### 3. Fill in the sender in `config.json`
 
 ```json
 "email_digest": {
   "enabled": true,
-  "weekday": "monday",
+  "frequency": "daily",
+  "username": "your.name@gmail.com",
+  "to": "sangeet05@yahoo.com",
+  "reply_to": "your.name@gmail.com",
   "smtp_host": "smtp.gmail.com",
   "smtp_port": 587,
-  "username": "your.email@gmail.com",
-  "password": "the 16 char app password",
-  "to": "sangeet05@yahoo.com"
+  "imap_host": "imap.gmail.com",
+  "imap_port": 993
 }
 ```
 
-If her mail lands in spam, she should mark it "not spam" once.
+`reply_to` is where her one-tap replies come back. Leave `password` empty.
+
+### 4. Test it — without running the pipeline
+
+```powershell
+py tools/test_email.py            # check the settings, sends nothing
+py tools/test_email.py --send     # send one plain test
+py tools/test_email.py --sample   # send a full sample digest
+```
+
+`--sample` is the one to use: it gives you a real digest with three fake jobs
+so you can see exactly what she will get, and try the buttons.
+
+If it lands in spam, mark it "not spam" once. Gmail learns.
+
+### 5. The one-tap replies
+
+Every role in the email has **I applied** and **Not for me** buttons. Tapping
+one opens a reply with the subject already filled in (`APPLIED 42`). She just
+sends it.
+
+Next run, the agent reads those replies:
+
+```powershell
+py tools/inbox.py            # show what would change
+py tools/inbox.py --apply    # actually update the tracker
+```
+
+Only mail from addresses in `reply_to` / `to` / `username` is trusted, so
+nobody else can mark her applications.
+
+`job_agent.py` runs this automatically at the end of each pipeline run, so in
+practice she never has to.
 
 ---
 

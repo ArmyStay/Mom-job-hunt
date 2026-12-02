@@ -240,7 +240,8 @@
     "imap_host": "imap.gmail.com",
     "imap_port": 993,
     "reply_to": "",
-    "_password_note": "Put the app password in config.local.json as \"smtp_password\" (and \"email_password\" if IMAP differs). Anything typed here is committed to a public repo."
+    "_password_note": "Put the app password in config.local.json as \"smtp_password\" (and \"email_password\" if IMAP differs). Anything typed here is committed to a public repo.",
+    "check_replies": true
   },
   "auto_apply": {
     "enabled": false,
