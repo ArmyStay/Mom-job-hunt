@@ -515,10 +515,144 @@ def test_email_credentials(notify, cfg):
        notify.send_email("s", "t", {"email_digest": {"enabled": True}}) is False)
 
 
+def test_tailor_prompt(llm, Job):
+    """tailor_job must not blow up on an undefined prompt.
+
+    It did, for the entire life of the project: TAILOR_SYSTEM was referenced at
+    the call site and defined nowhere, so every call raised NameError,
+    job_agent logged a warning and wrote "LLM unavailable" into all five files
+    of every packet. The test suite stayed green because nothing asserted the
+    function could be called at all.
+    """
+    section("Tailoring prompt exists and is callable")
+    ck("TAILOR_SYSTEM is defined", hasattr(llm, "TAILOR_SYSTEM"))
+    ck("TAILOR_SYSTEM is substantial", len(getattr(llm, "TAILOR_SYSTEM", "")) > 500)
+
+    class Fake:
+        def __init__(self):
+            self.seen = []
+        def chat(self, system, user, json_mode=False):
+            self.seen.append((system, user))
+            return json.dumps({
+                "cover_letter": "A real letter about the role.",
+                "resume_tweaks": "- lead with core banking",
+                "tailored_resume": "SANGEETHA SELVAM",
+                "interview_prep": "Q: tell me about Flexcube",
+                "outreach_note": "Hello.",
+            })
+
+    fake = Fake()
+    out = llm.tailor_job(
+        fake, "RESUME TEXT",
+        Job("1", "Program Manager", "Citibank", "Chennai", False,
+            "u", "Flexcube core banking programme", "t"))
+    ck("tailor_job returns without raising", bool(out))
+    ck("all five keys returned", set(out) == {
+        "cover_letter", "resume_tweaks", "tailored_resume",
+        "interview_prep", "outreach_note"}, str(sorted(out)))
+    ck("prompt was actually sent", fake.seen and fake.seen[0][0] == llm.TAILOR_SYSTEM)
+
+    # The prompt must carry the constraints, not just exist.
+    prompt = llm.TAILOR_SYSTEM.lower()
+    ck("prompt forbids invention", "not" in prompt and "invent" in prompt)
+    ck("prompt mentions the career break", "career break" in prompt)
+    ck("prompt forbids apologising for it", "apolog" in prompt)
+
+
+def test_quality_qc(quality, cfg):
+    """The QC pass must catch fabrication and generic writing."""
+    section("Quality control on generated material")
+    import tempfile
+
+    facts = quality.load_facts()
+    ck("facts.json loads", bool(facts.get("employers")))
+    ck("facts lists her employers",
+       any(e["name"] == "CitiBank" for e in facts["employers"]))
+    ck("facts has a blacklist", len(facts.get("facts_false", [])) > 20)
+
+    def packet(cover, tailored="", tweaks="ok"):
+        d = tempfile.mkdtemp()
+        meta = {"title": "Program Manager", "company": "Citibank"}
+        (Path(d) / "job.json").write_text(json.dumps(meta))
+        (Path(d) / "cover_letter.txt").write_text(cover)
+        (Path(d) / "tailored_resume.txt").write_text(tailored or cover)
+        (Path(d) / "resume_tweaks.txt").write_text(tweaks)
+        (Path(d) / "interview_prep.txt").write_text("Q and A " * 20)
+        (Path(d) / "outreach_note.txt").write_text("Hello there.")
+        return Path(d)
+
+    # Realistic input: a cover letter, and a tailored resume that keeps her
+    # history intact. A tailored resume that dropped seven employers *should*
+    # fail — resuming only the current job is the failure being tested for.
+    good_letter = (
+        "Citibank needs a program manager who has run Flexcube core banking, "
+        "which is what I did there from 2020 to 2024, and before that for banks "
+        "across Singapore and Brunei at PicMon. I have led teams through full "
+        "cycle implementations, managed P&L and budgets, and built the data "
+        "warehouse reporting this role depends on using Tableau and Teradata. "
+        "I am based in Chennai and available to start.")
+    good_resume = (
+        "SANGEETHA SELVAM\nChennai, Tamil Nadu\n\n"
+        "CitiBank - Vice President Program Manager IT, 2020 - 2024\n"
+        "Merit Software Services - Senior Manager Projects IT, 2019 - 2020\n"
+        "Fidelity Investments - Senior Manager BI and Analytics, 2018 - 2019\n"
+        "TE Connectivity - Senior Business Intelligence Manager, 2016 - 2017\n"
+        "Overstock.com - Business Intelligence Lead, 2010 - 2015\n"
+        "Satyam Computers - Project Manager, 2007 - 2010\n"
+        "PicMon Financial Services - Business Intelligence Consultant, 2000 - 2005\n")
+    good = good_letter
+
+    rep = quality.review_packet(packet(good, tailored=good_resume), facts)
+    ck("honest packet passes", rep["ok"], str(rep["problems"]))
+    ck("honest packet has no invented claims", not rep["problems"])
+    ck("specificity detects the company", rep["specificity"].get("names the company"))
+
+    # An invented skill is the failure mode that destroys an interview.
+    bad = good + " I am also an AWS and Kubernetes expert with Snowflake."
+    rep2 = quality.review_packet(packet(bad, tailored=good_resume), facts)
+    ck("invented skills are caught", not rep2["ok"], str(rep2["problems"]))
+    ck("AWS is flagged",
+       any("AWS" in p for p in rep2["problems"]), str(rep2["problems"]))
+
+    # An employer she never worked for.
+    bad2 = good + "\nTCS 2015 - 2018 Program Manager\n"
+    rep3 = quality.review_packet(packet(bad2, tailored=good_resume), facts)
+    ck("unknown employer is caught",
+       any("not on her record" in p for p in rep3["problems"]),
+       str(rep3["problems"]))
+
+    # The career break must never be framed as a weakness.
+    bad3 = good + " Unfortunately I had to stop working in 2024 and have a gap."
+    rep4 = quality.review_packet(packet(bad3, tailored=good_resume), facts)
+    ck("bad career-break framing is caught",
+       any("career break" in p for p in rep4["problems"]), str(rep4["problems"]))
+
+    # The placeholder that shipped for the whole project.
+    rep5 = quality.review_packet(
+        packet("LLM unavailable — write a short cover note manually."), facts)
+    ck("placeholder packet fails", not rep5["ok"])
+    ck("placeholder is named as the problem",
+       any("placeholder" in p for p in rep5["problems"]), str(rep5["problems"]))
+
+    # A letter that names no employer and no role is generic, not wrong.
+    rep6 = quality.review_packet(
+        packet("I am a hard worker with 22 years of experience.",
+               tailored=good_resume), facts)
+    ck("generic letter warns", bool(rep6["warnings"]), str(rep6["warnings"]))
+
+    # Tailoring must not quietly drop her history.
+    rep7 = quality.review_packet(
+        packet(good, tailored="SANGEETHA SELVAM\nProgram Manager"), facts)
+    ck("dropped employers are caught",
+       any("missing employer" in p for p in rep7["problems"]), str(rep7["problems"]))
+
+
+
 def main():
     import job_agent
     import llm
     import notify
+    import quality
     import sources.apify_jobs as ap
     import sources.jooble as jooble
     from sources import Job
@@ -538,6 +672,8 @@ def main():
     test_schema_guard(ap, cfg)
     test_email_actions(notify, cfg)
     test_email_credentials(notify, cfg)
+    test_tailor_prompt(llm, Job)
+    test_quality_qc(quality, cfg)
     test_resume_fit(llm, Job, resume, cfg)
     test_title_filter(job_agent, Job, cfg)
     test_jooble(jooble, cfg)

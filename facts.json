@@ -1,0 +1,250 @@
+{
+  "_purpose": "Ground truth extracted from resume.txt and verified line by line. quality.py compares generated material against THIS file, never against the generator's own claims. If a fact is not here, it is not hers.",
+  "_verification": "Every entry below was grepped against resume.txt on 2026-12-01. Do not add a fact from any other source, and never from generated text.",
+  "archetype": "senior Program / Delivery Manager",
+  "career_span_years": 22,
+  "career_break_since": 2024,
+  "largest_team_led": 24,
+  "locations": {
+    "home": [
+      "Chennai",
+      "Tamil Nadu"
+    ],
+    "onsite_countries": [
+      "USA",
+      "Singapore",
+      "Malaysia",
+      "UK",
+      "Brunei"
+    ],
+    "onsite_years": 13
+  },
+  "employers": [
+    {
+      "name": "CitiBank",
+      "title": "Vice President – Program Manager – IT",
+      "from": 2020,
+      "to": 2024,
+      "note": "Flexcube Core Banking Project Manager"
+    },
+    {
+      "name": "Merit Software Services",
+      "title": "Senior Manager Projects – IT",
+      "from": 2019,
+      "to": 2020
+    },
+    {
+      "name": "Fidelity Investments",
+      "title": "Senior Manager – BI & Analytics",
+      "from": 2018,
+      "to": 2019,
+      "note": "team of 24 across geographies"
+    },
+    {
+      "name": "TE Connectivity",
+      "title": "Senior Business Intelligence Manager",
+      "from": 2016,
+      "to": 2017,
+      "note": "Harrisburg PA, USA; team of 20 including offshore"
+    },
+    {
+      "name": "Overstock.com",
+      "title": "Business Intelligence Lead",
+      "from": 2010,
+      "to": 2015,
+      "note": "Salt Lake City UT, USA"
+    },
+    {
+      "name": "Satyam Computers",
+      "title": "Project Manager",
+      "from": 2007,
+      "to": 2010,
+      "note": "USA & India; clients OCTanner, FORD Motors, Citco Bank Ireland"
+    },
+    {
+      "name": "PicMon Financial Services",
+      "title": "Business Intelligence Consultant",
+      "from": 2000,
+      "to": 2005,
+      "note": "Singapore; Flexcube core banking implementation for banks in Brunei & Singapore; E-Banking for Malaysia, Brunei, Indonesia"
+    }
+  ],
+  "certifications": [
+    "PMP",
+    "Certified Scrum Master (CSM)",
+    "Sun Certified Java Programmer (JCP)"
+  ],
+  "education": [
+    {
+      "degree": "Master of Business Administration",
+      "field": "Systems & Marketing",
+      "institution": "Madras University"
+    }
+  ],
+  "facts_true": {
+    "domains": [
+      "core banking",
+      "retail",
+      "banking",
+      "data warehouse",
+      "manufacturing",
+      "shipping"
+    ],
+    "products": [
+      "Flexcube",
+      "E-Banking System",
+      "Retail Internet",
+      "Mobile & Corporate Banking"
+    ],
+    "clients_named": [
+      "OCTanner",
+      "FORD Motors",
+      "Citco Bank"
+    ],
+    "bi_stack": [
+      "Tableau 10",
+      "MicroStrategy 9.4.1",
+      "Business Objects",
+      "BO XI R2",
+      "BO XI R3",
+      "Deski",
+      "Webi",
+      "Crystal reports 12.0",
+      "Excelsius",
+      "Live Office 3.0",
+      "Publisher",
+      "Visual Insight"
+    ],
+    "databases": [
+      "Teradata",
+      "MS-SQL 2000",
+      "MS-SQL 6.5",
+      "Oracle 8i",
+      "Oracle 9i",
+      "Oracle 10g",
+      "MS-Access"
+    ],
+    "tools": [
+      "MS Project",
+      "Jira",
+      "Visio",
+      "TOAD",
+      "Erwin 4.1",
+      "Remedy",
+      "Reconnet"
+    ],
+    "practices": [
+      "Agile",
+      "Scrum",
+      "sprint planning",
+      "backlog grooming",
+      "daily scrums",
+      "sprint reviews",
+      "retrospectives",
+      "Software Development Lifecycle",
+      "Software Testing Lifecycle",
+      "Risk Assessment & Mitigation",
+      "Change Management",
+      "SOW",
+      "P&L",
+      "budgets",
+      "resource utilization",
+      "daily stand-up"
+    ],
+    "scope": [
+      "Team Management & Leadership",
+      "Global Client/Stakeholder Engagement",
+      "Cross-functional Leadership",
+      "off-shore resources",
+      "Delivery Performance Metrics",
+      "Requirement Gathering",
+      "SPOC",
+      "culturally diverse"
+    ]
+  },
+  "facts_false": [
+    "AWS",
+    "Azure",
+    "GCP",
+    "cloud migration",
+    "Kubernetes",
+    "docker",
+    "terraform",
+    "Python",
+    "Snowflake",
+    "Databricks",
+    "Power BI",
+    "QlikView",
+    "Salesforce",
+    "SAP",
+    "Workday",
+    "ServiceNow",
+    "Six Sigma Black Belt",
+    "PhD",
+    "CFA",
+    "FRM",
+    "ACCA",
+    "IIT",
+    "IIM",
+    "BITS Pilani",
+    "Anna University",
+    "Temenos",
+    "Finacle",
+    "managed a team of 100",
+    "team of 50",
+    "team of 200",
+    "budget of $10 million",
+    "reduced costs by 40%",
+    "increased revenue by",
+    "scaled a team from 5 to 200",
+    "raised funding",
+    "founded a company",
+    "worked at Infosys",
+    "worked at TCS",
+    "worked at Wipro",
+    "worked at Accenture",
+    "worked at Cognizant",
+    "worked at HCL",
+    "agile coach",
+    "SAFe",
+    "LeSS",
+    "PMI-ACP",
+    "Prince2"
+  ],
+  "numbers_in_resume": [
+    22,
+    13,
+    24,
+    20,
+    2020,
+    2024,
+    2019,
+    2018,
+    2016,
+    2017,
+    2010,
+    2015,
+    2007,
+    2000,
+    2005,
+    2003,
+    2008,
+    2009,
+    10,
+    9.4,
+    5.1,
+    6.1,
+    6.5,
+    12.0,
+    3.0,
+    3.2,
+    4.1,
+    15
+  ],
+  "tone_rules": [
+    "never apologise for the 2024-onward career break",
+    "never describe the break as a gap, a sabbatical, a setback or a weakness",
+    "no superlatives she has not earned (world-class, visionary, rockstar, guru)",
+    "no 'I am writing to apply for'"
+  ]
+}

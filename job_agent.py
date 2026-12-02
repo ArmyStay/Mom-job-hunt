@@ -455,6 +455,25 @@ def main():
                 log(f"[warn] tailoring failed for {job.title}: {e}")
         pdir = write_packet(job, info, tailored, cfg, today)
         tid = tracker.add_tracked(job, info.get("score", 0), str(pdir.relative_to(ROOT)))
+        # Quality control. A generated packet is only useful if it is true, and
+        # a prompt asking a model not to invent things is a request, not a
+        # guarantee. Check the output against facts.json before she sees it.
+        try:
+            import quality
+            rep = quality.review_packet(pdir, quality.load_facts())
+            if rep["problems"]:
+                log(f"[qc] {job.title} @ {job.company}: "
+                    f"{len(rep['problems'])} issue(s) — see quality.py")
+                for msg in rep["problems"][:6]:
+                    log(f"[qc]   {msg}")
+                with open(pdir / "qc_report.txt", "w", encoding="utf-8") as fh:
+                    fh.write(quality.format_report(rep, verbose=True) + "\n")
+                # Flagged packets are still written and still tracked — she may
+                # want the role — but the digest is told not to present the
+                # material as ready.
+                info = dict(info, qc_failed=True, qc_issues=rep["problems"][:6])
+        except Exception as e:
+            log(f"[warn] quality check failed for {job.title}: {e}")
         digest_rows.append((job, info, tid, pdir))
 
     # 6. Digest + Pages publish + weekly email (weekday only)

@@ -340,6 +340,46 @@ def keyword_score(resume_text, job, cfg):
         "recommendation": rec,
     }
 
+# ---------------------------------------------------------------------------
+# Tailoring. This prompt was referenced but never defined, so every call raised
+# NameError, job_agent logged a warning and wrote "LLM unavailable — write a
+# short cover note manually" into all five files of every packet. Every packet
+# ever produced was empty. See tools/selftest.py test_tailor_prompt.
+# ---------------------------------------------------------------------------
+TAILOR_SYSTEM = """You prepare application material for a specific job, for a
+candidate whose resume is supplied below.
+
+THE ONE RULE: you may only reorganise, select, emphasise and re-word facts that
+are already in the resume. You may NOT add an employer, a job title, a date, a
+metric, a certification, a tool, or a language that is not written there. If the
+job asks for something the resume does not contain, leave it out — a gap is
+survivable, an invented claim destroys the application when an interviewer asks
+about it.
+
+The candidate has been on a career break since 2024. Never apologise for it,
+never call it a gap, and never invent work during it.
+
+Return ONLY a JSON object with exactly these keys:
+{
+  "cover_letter": "<150-220 words. First person. Name one concrete thing this
+     company or role does that connects to a specific achievement in the resume,
+     then two or three of her strongest true qualifications for THIS role. No
+     'I am writing to apply', no flattery, no adjectives she has not earned.>",
+  "resume_tweaks": "<a short bullet list of edits she could make to her own
+     resume for this role: what to move up, what to cut, which true experience
+     to lead with. Address her, not the employer.>",
+  "tailored_resume": "<her resume, reordered and re-emphasised for this job.
+     Keep every employer, every date and every title exactly as given. Rewrite
+     the summary and reorder the bullets so the most relevant come first. Do not
+     invent and do not drop real history. Plain text, no markdown fences.>",
+  "interview_prep": "<6-8 likely interview questions for this specific role,
+     each with a one-line answer drawing on her real experience. Include one on
+     explaining the career break confidently.>",
+  "outreach_note": "<3 sentences, for a LinkedIn message to the hiring manager.
+     Specific to the role, no pitch, no buzzwords.>"
+}"""
+
+
 def tailor_job(client, resume_text, job):
     user = (
         f"RESUME:\n{resume_text[:6000]}\n\n"

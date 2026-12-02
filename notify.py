@@ -144,6 +144,13 @@ def _card(row, reply_to, cfg):
         bits.append(f'<p class="why"><b>Why her:</b> {escape(", ".join(why))}</p>')
     if gaps:
         bits.append(f'<p class="gap"><b>Gap:</b> {escape("; ".join(gaps))}</p>')
+    # A packet that failed the truthfulness check must never be presented as
+    # ready. Say so plainly, in the email, where she will read it first.
+    if info.get("qc_failed"):
+        bits.append(
+            '<p class="gap"><b>Needs a check:</b> the generated resume or cover '
+            "letter has unverified claims. Review "
+            "<code>qc_report.txt</code> in the packet before using it.</p>")
 
     if job.url:
         bits.append(f'<a class="btn go" href="{escape(job.url)}">Open the posting</a>')
@@ -217,6 +224,9 @@ def build_digest_text(rows, today, total_new, followups, cfg):
         why = [r for r in (info.get("fit_reasons") or []) if r][:4]
         if why:
             lines.append(f"      Why her: {', '.join(why)}")
+        if info.get("qc_failed"):
+            lines.append("      !! needs a check: unverified claims in the "
+                         "generated material (see qc_report.txt)")
         if reply_to:
             lines.append(f"      Applied? reply with subject: APPLIED {tid}")
         lines.append("")
