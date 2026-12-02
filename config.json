@@ -235,7 +235,12 @@
     "smtp_port": 587,
     "username": "",
     "password": "",
-    "to": "sangeet05@yahoo.com"
+    "to": "sangeet05@yahoo.com",
+    "frequency": "daily",
+    "imap_host": "imap.gmail.com",
+    "imap_port": 993,
+    "reply_to": "",
+    "_password_note": "Put the app password in config.local.json as \"smtp_password\" (and \"email_password\" if IMAP differs). Anything typed here is committed to a public repo."
   },
   "auto_apply": {
     "enabled": false,

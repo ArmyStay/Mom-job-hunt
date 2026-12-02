@@ -466,14 +466,35 @@ def main():
     except Exception as e:
         log(f"[warn] pages publish failed: {e}")
 
+    # 7. Email. Daily by default: sending only on Mondays meant that on six
+    #    days out of seven a perfect match sat in a file on the laptop and she
+    #    never heard about it. An empty digest is not sent — "nothing today" is
+    #    not worth an unread badge, and the weekly summary still goes out on
+    #    its configured day so she always gets one message a week.
     em = cfg.get("email_digest", {})
-    if em.get("enabled") and date.today().strftime("%A").lower() == em.get("weekday", "monday").lower():
+    if em.get("enabled"):
+        weekday = em.get("weekday", "monday").lower()
+        is_weekly_day = date.today().strftime("%A").lower() == weekday
+        want_daily = em.get("frequency", "daily").lower() == "daily"
         try:
-            notify.send_email(f"Weekly job summary — {today}", build_weekly_summary(cfg), cfg)
+            if digest_rows and want_daily:
+                subject, html = notify.build_digest_html(
+                    digest_rows, today, len(new_jobs), followups, cfg)
+                text = notify.build_digest_text(
+                    digest_rows, today, len(new_jobs), followups, cfg)
+                notify.send_email(f"{subject} — {today}", text, cfg, html=html)
+                log(f"Daily digest emailed ({len(digest_rows)} role(s)).")
+            elif is_weekly_day:
+                notify.send_email(f"Weekly job summary — {today}",
+                                  build_weekly_summary(cfg), cfg)
+                log("Weekly summary emailed.")
+            elif digest_rows:
+                log("Email not sent: frequency is not daily and today is not "
+                    f"{weekday}.")
+            else:
+                log("Email not sent: nothing new above the score threshold.")
         except Exception as e:
-            log(f"[warn] weekly email failed: {e}")
-    elif em.get("enabled"):
-        log(f"Email skipped (weekly digest sends on {em.get('weekday', 'monday')}).")
+            log(f"[warn] email failed: {e}")
 
     if args.open:
         for job, *_ in digest_rows[:5]:

@@ -447,9 +447,78 @@ def test_config(cfg, raw_cfg):
        "config.local.json" in (ROOT / ".gitignore").read_text())
 
 
+
+def test_email_actions(notify, cfg):
+    """One-tap replies must parse the way real mail clients mangle subjects."""
+    section("One-tap email actions")
+
+    # A plain subject, exactly as rendered into the mailto link.
+    ck("plain APPLIED", notify.parse_action("APPLIED 42") == ("APPLIED", 42))
+    ck("lowercase verb", notify.parse_action("applied 42") == ("APPLIED", 42))
+    ck("extra spaces", notify.parse_action("  APPLIED   42 ") == ("APPLIED", 42))
+
+    # Every mail client adds a reply prefix, in its own dialect.
+    for mangled in ("Re: APPLIED 42", "RE: APPLIED 42", "Re:  Re: APPLIED 42",
+                    "Fwd: APPLIED 42", "Re : APPLIED 42",
+                    "AW: APPLIED 42", "SV: APPLIED 42"):
+        ck(f"reply prefix: {mangled}",
+           notify.parse_action(mangled) == ("APPLIED", 42),
+           str(notify.parse_action(mangled)))
+
+    # The subject may carry a trailing title after the id.
+    ck("trailing text after id",
+       notify.parse_action("APPLIED 42 — Program Manager") == ("APPLIED", 42))
+
+    ck("all verbs parse",
+       all(notify.parse_action(f"{v} 7") == (v, 7) for v in notify.ACTIONS))
+    ck("unknown verb rejected", notify.parse_action("HELLO 42") is None)
+    ck("no id rejected", notify.parse_action("APPLIED") is None)
+    ck("empty rejected", notify.parse_action("") is None)
+    ck("None rejected", notify.parse_action(None) is None)
+    ck("ordinary email subject rejected",
+       notify.parse_action("Re: your order has shipped") is None)
+
+    # The link itself must be a mailto carrying the machine-readable subject,
+    # because the whole design depends on no server existing.
+    link = notify.action_link("her@example.com", "APPLIED", 42, "Program Manager")
+    ck("link is mailto", link.startswith("mailto:her@example.com?"))
+    ck("link carries the id", "APPLIED%2042" in link or "APPLIED 42" in link)
+    ck("no address -> no link", notify.action_link("", "APPLIED", 42) == "")
+
+    # A dead button is worse than no button.
+    body = notify.build_digest_html(
+        [], "2026-12-01", 0, [], {"email_digest": {"username": "a@b.com"}})
+    ck("empty digest renders", "Nothing new today" in body[0])
+
+    # Passwords must never be read out of the committed config file.
+    ck("config.json holds no email password",
+       not cfg.get("email_digest", {}).get("password"),
+       "a real password in config.json would be public")
+
+
+def test_email_credentials(notify, cfg):
+    """The password must resolve from the gitignored overlay, not config.json."""
+    section("Email credentials stay out of the public config")
+
+    base = {"email_digest": {"username": "me@gmail.com", "to": "her@yahoo.com",
+                             "password": ""}}
+    overlay = dict(base, smtp_password="app-password-here")
+    ck("password comes from overlay",
+       notify.credentials(overlay)["password"] == "app-password-here")
+    ck("empty password stays empty",
+       notify.credentials(base)["password"] == "")
+
+    # Sending must refuse rather than traceback when unconfigured.
+    ck("disabled digest does not send",
+       notify.send_email("s", "t", {"email_digest": {"enabled": False}}) is False)
+    ck("enabled but unconfigured does not send",
+       notify.send_email("s", "t", {"email_digest": {"enabled": True}}) is False)
+
+
 def main():
     import job_agent
     import llm
+    import notify
     import sources.apify_jobs as ap
     import sources.jooble as jooble
     from sources import Job
@@ -467,6 +536,8 @@ def main():
     test_multi_city(job_agent, Job, cfg)
     test_naukri_payload(ap, cfg)
     test_schema_guard(ap, cfg)
+    test_email_actions(notify, cfg)
+    test_email_credentials(notify, cfg)
     test_resume_fit(llm, Job, resume, cfg)
     test_title_filter(job_agent, Job, cfg)
     test_jooble(jooble, cfg)
