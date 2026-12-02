@@ -29,18 +29,16 @@
     "Delivery Manager Remote India"
   ],
   "title_patterns": [
-    "program manager",
-    "delivery (manager|head|lead|director)",
-    "senior project manager",
-    "project manager",
+    "program(me)?\\s*manager",
+    "delivery\\s+(manager|head|lead|director)",
+    "(senior |sr\\.?\\s*)?project manager",
     "vice president|\\bvp\\b",
-    "director.*(program|delivery|project|engineering)",
-    "head of.*(delivery|program|project|engineering)",
-    "pmo|program management office",
+    "director.*(program|delivery|project|engineering|operations)",
+    "head of.*(delivery|program|project|engineering|operations|pmo)",
+    "\\bpmo\\b|program management office",
     "scrum master|agile (coach|manager|lead)",
-    "business intelligence manager",
-    "analytics manager",
-    "manager.*\\bbi\\b"
+    "(business intelligence|\\bbi\\b|analytics|data)\\s+(manager|lead|head)",
+    "(engagement|transition|service delivery|practice)\\s+manager"
   ],
   "title_excludes": [
     "intern",
@@ -70,7 +68,7 @@
     "jaipur",
     "chandigarh"
   ],
-  "min_score": 60,
+  "min_score": 55,
   "top_n": 10,
   "tailor_top_n": 5,
   "ollama_url": "http://localhost:11434",
@@ -290,15 +288,31 @@
   "apify_queries": [
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/program-manager-jobs-in-chennai?k=program%20manager&l=chennai&jobAge=7"
+      "searchUrl": "https://www.naukri.com/program-manager-jobs-in-chennai?k=Program%20Manager&l=chennai&jobAge=7"
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/delivery-manager-jobs-in-chennai?k=delivery%20manager&l=chennai&jobAge=7"
+      "searchUrl": "https://www.naukri.com/delivery-manager-jobs-in-chennai?k=Delivery%20Manager&l=chennai&jobAge=7"
     },
     {
       "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/project-manager-jobs-in-chennai?k=project%20manager&l=chennai&jobAge=7"
+      "searchUrl": "https://www.naukri.com/delivery-head-jobs-in-chennai?k=Delivery%20Head&l=chennai&jobAge=7"
+    },
+    {
+      "actor": "naukri",
+      "searchUrl": "https://www.naukri.com/senior-project-manager-jobs-in-chennai?k=Senior%20Project%20Manager&l=chennai&jobAge=7"
+    },
+    {
+      "actor": "naukri",
+      "searchUrl": "https://www.naukri.com/project-manager-banking-jobs-in-chennai?k=Project%20Manager%20Banking&l=chennai&jobAge=7"
+    },
+    {
+      "actor": "naukri",
+      "searchUrl": "https://www.naukri.com/vp-delivery-jobs-in-chennai?k=VP%20Delivery&l=chennai&jobAge=7"
+    },
+    {
+      "actor": "naukri",
+      "searchUrl": "https://www.naukri.com/pmo-lead-jobs-in-chennai?k=PMO%20Lead&l=chennai&jobAge=7"
     },
     {
       "actor": "linkedin",
@@ -309,6 +323,12 @@
     {
       "actor": "linkedin",
       "keywords": "Delivery Manager",
+      "location": "Chennai, Tamil Nadu, India",
+      "datePosted": "r604800"
+    },
+    {
+      "actor": "linkedin",
+      "keywords": "Delivery Head",
       "location": "Chennai, Tamil Nadu, India",
       "datePosted": "r604800"
     },
@@ -325,10 +345,6 @@
       "location": "Chennai",
       "country": "in",
       "datePosted": "7"
-    },
-    {
-      "actor": "naukri",
-      "searchUrl": "https://www.naukri.com/program-manager-jobs?k=program%20manager&wfhType=2&jobAge=7"
     }
   ],
   "_apify_note": "Actors: valig/{naukri,linkedin,indeed}-jobs-scraper. Free-plan store prices 0.04c / 0.01c / 0.04c per result. 3 runs per pipeline run; queries rotate. Token goes in config.local.json.",
@@ -345,5 +361,25 @@
     "madras",
     "tamil nadu",
     "tamilnadu"
-  ]
+  ],
+  "title_hard_excludes": [
+    "\\bbusiness analyst\\b",
+    "\\bdata analyst\\b",
+    "\\bqa\\b|\\bsdet\\b",
+    "test\\s+(lead|engineer|analyst)",
+    "\\bdeveloper\\b|software engineer",
+    "\\bprogrammer\\b",
+    "recruiter|talent acquisition",
+    "sales executive",
+    "support\\s+(engineer|executive|associate)",
+    "helpdesk|service desk",
+    "\\barchitect\\b",
+    "administrator",
+    "accountant",
+    "claims executive",
+    "\\bfresher\\b|\\bintern\\b|\\btrainee\\b",
+    "backend executive|chat\\s*&"
+  ],
+  "profile_file": "profile.json",
+  "apify_null_titles_are_not_jobs": "valig/naukri-jobs-scraper returns decorative tiles with null title AND null url (e.g. 'Top companies hiring in Chennai'). Those are now dropped by the parser."
 }

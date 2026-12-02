@@ -258,6 +258,79 @@ def test_naukri_search_url(ap, cfg):
     ck("keyword mode still works as a fallback", kw.get("keywords") == "PM")
 
 
+def test_resume_fit(llm, Job, resume, cfg):
+    """The scorer must recognise her seniority.
+
+    Before this was fixed, a Core Banking Program Manager role — her single
+    best fit — scored 56, below the threshold, and never reached her digest,
+    while a Business Analyst role drifted to 33 on keyword overlap alone.
+    """
+    section("Resume fit: seniority and disqualification")
+
+    def score(title, desc, loc="Chennai, India", remote=False):
+        return llm.keyword_score(resume, Job('x', title, 'X', loc, remote, 'u', desc, 't'), cfg)
+
+    checks = [
+        # title, description, expected recommendation
+        ("VP - Delivery Head, BFSI",
+         "Head of Delivery for BFSI accounts. 20+ years, P&L ownership, core banking.",
+         "apply"),
+        ("Core Banking Program Manager",
+         "Program Manager for Flexcube core banking. 15+ years, PMP, stakeholder governance, budgets.",
+         "apply"),
+        ("Senior Delivery Manager",
+         "Delivery manager, banking domain, agile, scrum, vendor management.",
+         "apply"),
+        ("PMO Lead", "Program Management Office lead. Governance, SDLC, risk.", "maybe"),
+        ("Business Analyst",
+         "BA for retail banking. Gather requirements, user stories. 4-6 years.", "skip"),
+        ("Java Developer", "Backend developer, Spring Boot, microservices.", "skip"),
+        ("US IT Recruiter", "Recruit IT candidates.", "skip"),
+    ]
+    for title, desc, want in checks:
+        got = score(title, desc)["recommendation"]
+        ck(f"fit: {title} -> {want}", got == want, f"got {got}")
+
+    # Her best fit must clear the digest threshold by a wide margin.
+    core = score("Core Banking Program Manager",
+                 "Program Manager for Flexcube core banking. 15+ years, PMP. Chennai.")
+    ck("core banking PM clears min_score", core["score"] >= cfg["min_score"],
+       f"{core['score']} < {cfg['min_score']}")
+    ck("core banking PM is a strong score", core["score"] >= 85, str(core["score"]))
+
+    # Disqualifying roles must fail hard, not drift through on keywords.
+    for title in ("Business Analyst", "QA Engineer", "Java Developer",
+                  "US IT Recruiter", "Claims Executive", "Chat & Backend Executive"):
+        ck(f"hard-excluded: {title}", score(title, "banking agile scrum pmp budget")["score"] < 40)
+
+    # The career break must not be treated as a gap.
+    ck("career break not penalised",
+       "career" not in " ".join(core.get("gaps", [])).lower())
+
+    ck("profile.json exists", (ROOT / "profile.json").exists())
+    prof = json.loads((ROOT / "profile.json").read_text(encoding="utf-8"))
+    ck("profile records 22 years", prof["seniority"]["years_experience"] == 22)
+    ck("profile says VP", "Vice President" in prof["seniority"]["highest_title"])
+    ck("profile has target titles", len(prof["target_titles"]["primary"]) >= 10)
+    ck("config points at profile", cfg.get("profile_file") == "profile.json")
+
+
+def test_title_filter(agent, Job, cfg):
+    section("Title filter: hard excludes and widened patterns")
+    def relevant(title, loc="Chennai, India", remote=False):
+        return agent.is_relevant(Job('x', title, 'C', loc, remote, 'u', 'd', 't'), cfg)
+
+    for t in ("Program Manager", "Delivery Head", "VP Delivery", "PMO Lead",
+              "Senior Project Manager", "Business Intelligence Manager"):
+        ck(f"title in: {t}", relevant(t) is True)
+
+    for t in ("Business Analyst", "Data Analyst", "Java Developer", "QA Engineer",
+              "US IT Recruiter", "Claims Executive", "Post Sales Executive",
+              "Chat & Backend Executive | Only Fresher Can Apply | Kolkata",
+              "Supply Planner", "Lead Mechanical/Layout Engineer"):
+        ck(f"title out: {t[:34]}", relevant(t) is False)
+
+
 def test_jooble(jooble, cfg):
     section("Jooble payload (the literal 'Chennai' bug)")
     sent = []
@@ -291,9 +364,12 @@ def test_config(cfg, raw_cfg):
 
 def main():
     import job_agent
+    import llm
     import sources.apify_jobs as ap
     import sources.jooble as jooble
     from sources import Job
+
+    resume = (ROOT / "resume.txt").read_text(encoding="utf-8")
 
     cfg = job_agent.load_config()
     raw_cfg = json.loads((ROOT / "config.json").read_text(encoding="utf-8"))
@@ -305,6 +381,8 @@ def main():
     test_location_filter(job_agent, Job, cfg)
     test_multi_city(job_agent, Job, cfg)
     test_naukri_search_url(ap, cfg)
+    test_resume_fit(llm, Job, resume, cfg)
+    test_title_filter(job_agent, Job, cfg)
     test_jooble(jooble, cfg)
     test_config(cfg, raw_cfg)
 

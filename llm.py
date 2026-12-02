@@ -169,13 +169,36 @@ def _parse_json(text):
         raise
 
 
-SCORING_SYSTEM = """You are a career assistant. Score how well a job fits the candidate.
-Candidate: senior Program/Delivery Manager, 22 years experience, PMP + CSM, Flexcube Core Banking, BI/Analytics, Agile/Scrum, Jira, MS Project. Based in Chennai. She will ONLY accept Chennai office or Remote (India) roles.
-Rules:
-- Score 0-100. 80+ = strong fit. 60-79 = good fit. 40-59 = stretch. Below 40 = poor fit.
-- If the role is on-site in a city other than Chennai (and not remote), set location_ok=false and score below 40.
-- Judge on title seniority, domain (banking/fintech preferred), skills overlap, and location.
-- Do not invent facts. Base everything on the resume and job description given.
+SCORING_SYSTEM = """You are screening jobs for a specific candidate. Read her profile carefully — the earlier version of this prompt did not describe her seniority, and as a result a Core Banking Program Manager role (her single best fit) scored 56/100.
+
+THE CANDIDATE
+- 22 years in IT, most recently **Vice President – Program Manager – IT at CitiBank (Jun 2020 – 2024)**.
+- PMP and Certified Scrum Master. BA-level educated plus MBA.
+- Core strength: **Flexcube core banking implementations** for banks in Brunei, Singapore, and as PM at Citi. Retail/mobile/corporate banking.
+- Also deep in **Business Intelligence and data warehousing** (MicroStrategy, Tableau, Business Objects, Teradata) at Citi, Fidelity, TE Connectivity, Overstock, Ford.
+- Managed teams up to 24, P&L and budgets, vendor governance, onsite in USA, Singapore, Malaysia, UK, Brunei for 13+ years.
+- Based in Chennai. Will ONLY accept a Chennai office role or a Remote (India) role.
+
+HOW TO SCORE (0-100)
+- 85-100: Program/Delivery leadership in banking, financial services or a GCC, at or near VP/Director/Head level.
+- 70-84: Program or Delivery Manager, senior level, any domain.
+- 55-69: Adjacent leadership (PMO, BI manager, transition, engagement manager) or a strong PM role with a small stretch.
+- 40-54: Mid-level Project Manager, or a domain she has never worked in.
+- Below 40: individual contributor, hands-on coding, or a junior title.
+
+RULES THAT PREVIOUSLY PRODUCED WRONG SCORES
+- She is NOT a Business Analyst, QA, developer, tester, recruiter or support person. Those roles score below 40 no matter how well the keywords match.
+- A role asking for 10-20 years of experience is a FIT, not a stretch. Do not mark long tenure as over-qualification.
+- The 2024-2026 career break is NOT a gap to penalise, and is not a reason to lower the score.
+- Do not penalise her for lacking a LinkedIn profile or a current employer.
+- "Head of", "VP", "Director", "Delivery Head" titles are appropriate for her, not aspirational.
+
+LOCATION
+- If the role is on-site in a city other than Chennai (and not Remote-India), set location_ok=false and score below 40.
+- "Chennai, Bengaluru" or other multi-city listings that INCLUDE Chennai are acceptable.
+- Remote roles must be remote in India; remote-US/EMEA is not acceptable.
+
+Do not invent facts. Base everything on the resume and job description supplied.
 Return ONLY a JSON object: {"score": <int>, "location_ok": <bool>, "fit_reasons": [<short strings>], "gaps": [<short strings>], "recommendation": "apply"|"maybe"|"skip"}"""
 
 
@@ -196,47 +219,126 @@ def score_job(client, resume_text, job):
 
 
 def keyword_score(resume_text, job, cfg):
-    """Offline fallback when no LLM is available."""
+    """Offline fallback when no LLM is available.
+
+    Rewritten because the previous version scored a Core Banking Program Manager
+    role — her single best fit — at 56/100, below the 60 threshold, so it never
+    reached her digest. The causes were concrete:
+
+      1. Skills were counted as a fraction of a 33-item keyword list, so breadth
+         matched by luck rather than relevance.
+      2. Seniority was additive (base 30 for "vice president"), not decisive.
+      3. Roles she must never be offered — Business Analyst, QA, recruiter,
+         developer — scored 33-40 purely on keyword overlap.
+      4. Nothing rewarded her actual differentiators: core banking, Flexcube,
+         P&L, governance, GCC.
+    """
     text = f"{job.title} {job.description or ''}".lower()
-    resume_l = resume_text.lower()
-    hits = [s for s in SKILL_KEYWORDS if s in text and s in resume_l]
-    overlap = len(hits) / len(SKILL_KEYWORDS)
     title = (job.title or "").lower()
-    if any(k in title for k in ["vice president", "director", "head of", "head -"]):
-        base = 30
-    elif any(k in title for k in ["program manager", "delivery manager", "delivery head"]):
-        base = 28
-    elif "senior" in title:
-        base = 25
+
+    def has(*words):
+        return any(w in text for w in words)
+
+    # ── hard gates: roles she must never receive ─────────────────────────────
+    DISQUALIFYING = (
+        "business analyst", "data analyst", "qa ", "test lead", "test engineer",
+        "developer", "software engineer", "programmer", "recruiter", "talent acquisition",
+        "sales executive", "support engineer", "helpdesk", "service desk",
+        "architect", "administrator", "accountant", "claims executive",
+        "backend executive", "chat &", "chat and", "process associate",
+        "data entry", "customer care", "telecaller", "bpo", "voice process",
+    )
+    # "Executive" is a junior grade in Indian job boards: Claims Executive,
+    # Post Sales Executive, Chat & Backend Executive. A genuine leadership title
+    # never ends in it, so treat a trailing "executive" as disqualifying while
+    # leaving "Chief Executive" and "Account Executive" alone.
+    if re.search(r"(?<!chief )(?<!account )\bexecutive\b", title):
+        return {
+            "score": 12, "location_ok": True, "fit_reasons": [],
+            "gaps": ["Junior-grade role (executive level), below her level"],
+            "recommendation": "skip",
+        }
+    if any(d in title for d in DISQUALIFYING):
+        return {
+            "score": 12,
+            "location_ok": True,
+            "fit_reasons": [],
+            "gaps": ["Individual-contributor role, below her level"],
+            "recommendation": "skip",
+        }
+
+    # ── seniority: the dominant term, not a tiebreaker ───────────────────────
+    if any(k in title for k in ("vice president", "vp ", "vp,", "head of", "head -",
+                                "delivery head", "director")):
+        base = 78
+    elif any(k in title for k in ("program manager", "programme manager",
+                                  "delivery manager", "engagement manager",
+                                  "transition manager", "service delivery")):
+        base = 70
+    elif "senior" in title and "manager" in title:
+        base = 66
     elif "project manager" in title:
-        base = 20
+        base = 60
+    elif any(k in title for k in ("pmo", "program management office", "scrum master",
+                                  "agile coach", "practice manager", "bi manager",
+                                  "business intelligence manager", "analytics manager")):
+        # Adjacent leadership: a step sideways from her core, not a top match.
+        # Deliberately kept out of "apply" territory so these sit below the
+        # Program/Delivery roles in the digest rather than competing with them.
+        base = 44
+    elif "manager" in title:
+        base = 48
     else:
-        base = 12
-    domain = 10 if any(
-        k in text for k in ["banking", "fintech", "flexcube", "core banking", "financial services"]
-    ) else 0
+        # No leadership signal in the title at all: Supply Planner, Mechanical
+        # Engineer, and similar. Keyword overlap must not lift these into the
+        # digest, so domain and skills are not added.
+        return {
+            "score": 20,
+            "location_ok": True,
+            "fit_reasons": [],
+            "gaps": ["Title carries no program/delivery leadership signal"],
+            "recommendation": "skip",
+        }
+
+    # ── domain: her differentiators, weighted ────────────────────────────────
+    domain = 0
+    if has("core banking", "flexcube"):
+        domain += 10
+    elif has("banking", "bfsi", "financial services", "fintech", "capital markets"):
+        domain += 7
+    if has("data warehouse", "business intelligence", "analytics", "etl"):
+        domain += 3
+    if has("gcc", "captive", "global capability"):
+        domain += 3
+    domain = min(12, domain)
+
+    # ── skills: only ones she genuinely has, capped ──────────────────────────
+    OWNED = ("program management", "delivery management", "project management",
+             "pmp", "scrum", "agile", "stakeholder", "budget", "governance",
+             "migration", "p&l", "vendor", "change management", "risk",
+             "sdlc", "compliance", "regulatory", "jira", "ms project",
+             "tableau", "microstrategy", "teradata", "transformation")
+    hits = [k for k in OWNED if k in text]
+    skills = min(10, len(hits) * 2)
+
+    # ── location ─────────────────────────────────────────────────────────────
     loc = (job.location or "").lower()
-    loc_bonus = 10 if (job.remote or "chennai" in loc or "remote" in loc) else 0
-    score = max(0, min(100, int(base + overlap * 40 + domain + loc_bonus)))
+    if job.remote or "chennai" in loc:
+        loc_pts = 10
+    elif any(c in loc for c in ("india", "tamil nadu")):
+        loc_pts = 4
+    else:
+        loc_pts = 0
+
+    score = max(0, min(100, base + domain + skills + loc_pts))
+    rec = "apply" if score >= 75 else ("maybe" if score >= 60 else "skip")
     return {
         "score": score,
-        "location_ok": True,
-        "fit_reasons": [
-            f"Keyword overlap: {', '.join(hits[:8])}" if hits else "Limited keyword overlap"
-        ],
-        "gaps": ["Keyword scoring only — add a Gemini key or Ollama for a proper read of the JD"],
-        "recommendation": "maybe" if score >= 60 else "skip",
+        "location_ok": loc_pts > 0,
+        "fit_reasons": hits[:5],
+        "gaps": [],
+        "recommendation": rec,
     }
-
-
-TAILOR_SYSTEM = """You are a career assistant writing application materials. Use ONLY facts from the resume. Never invent metrics, employers, dates, or skills.
-Return ONLY a JSON object:
-{"cover_letter": "<150-200 words, first person, specific to this job>",
-"resume_tweaks": "<3-5 bullet points rephrasing existing experience to mirror the job description keywords>",
-"tailored_resume": "<complete tailored resume text: same facts as the resume, with a tailored summary and bullet emphasis for this job. Do not add any experience, skill, or metric that is not in the resume.>",
-"interview_prep": "<likely interview questions for this role, plus talking points and STAR examples drawn only from the resume>",
-"outreach_note": "<2-3 line LinkedIn message to a recruiter at this company>"}"""
-
 
 def tailor_job(client, resume_text, job):
     user = (
